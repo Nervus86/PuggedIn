@@ -3,6 +3,15 @@ local sentAt={}
 local COOLDOWN=300
 local LIMIT=255
 
+function D.openFreeWhisper(c)
+    local name=c and D.name(c.name)
+    if not name or D.inCombat() then return end
+    local open=ChatFrame_SendTell or (ChatFrameUtil and ChatFrameUtil.SendTell)
+    if type(open)~="function" or not pcall(open,name) then
+        D.status("Cannot open the whisper editor.")
+    end
+end
+
 local function cleanMessage(s)
     if type(s)~="string" then return "" end
     return (s:gsub("[%c]"," "):gsub("|",""):gsub("^%s+",""):gsub("%s+$",""))

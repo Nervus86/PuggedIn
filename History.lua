@@ -30,6 +30,31 @@ end
 function D.historyVisits(e)
     return math.max(0,math.floor(D.number(e and e.visits,0)))
 end
+-- Preserve all observed roles, not just the most recent one. Older saved
+-- entries only had .role; include it without inferring any missing roles.
+function D.historyRoleKeys(e)
+    local list={}
+    if type(e)~="table" then return list end
+    for _,role in ipairs(D.roles) do
+        if e.role==role or (type(e.roles)=="table" and e.roles[role]==true) then
+            list[#list+1]=role
+        end
+    end
+    return list
+end
+function D.historyRoleText(e)
+    local labels={}
+    for _,role in ipairs(D.historyRoleKeys(e)) do labels[#labels+1]=D.roleLabel[role] end
+    return #labels>0 and table.concat(labels," / ") or "Unknown"
+end
+local function rememberRole(e,role)
+    if not D.roleLabel[role] or role=="NONE" then return end
+    if type(e.roles)~="table" then e.roles={} end
+    -- Migrate the single old role before replacing the last-known role.
+    if D.roleLabel[e.role] and e.role~="NONE" then e.roles[e.role]=true end
+    e.roles[role]=true
+    e.role=role
+end
 -- Keep the draft and persisted text within the same UTF-8 byte limit.
 -- Do not remove trailing whitespace in the live editor while the user types.
 function D.historyLimitComment(s)
@@ -117,6 +142,7 @@ function D.historyTooltip(c,tip)
     if not e then return end
     tip:AddLine(" ")
     tip:AddLine("Your history: "..D.historySummary(e),0.32,0.87,0.74,true)
+    tip:AddLine("Roles played: "..D.historyRoleText(e),0.75,0.82,0.88,true)
     local activity=D.clean(e.lastInstance)
     if activity~="" then tip:AddLine("Last: "..activity.." · "..D.historyAge(e.lastSeen),0.75,0.82,0.88,true) end
     local comment=D.historyComment(e)
@@ -185,7 +211,7 @@ function D.historyTick(force)
                 end
                 e.name=name;e.lastSeen=stamp;e.lastInstance=info.name;e.lastKind=info.kind
                 if type(class)=="string" then e.class=class end
-                if D.roleLabel[role] and role~="NONE" then e.role=role end
+                rememberRole(e,role)
                 changed=true
             end
         end

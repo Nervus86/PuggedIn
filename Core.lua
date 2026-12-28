@@ -1,5 +1,5 @@
 local addon, D = ...
-D.NAME, D.VERSION = addon, "0.7.5"
+D.NAME, D.VERSION = addon, "0.7.6"
 D.ICON_PATH="Interface\\AddOns\\PuggedIn\\Media\\Icon.tga"
 D.roles = {"TANK", "HEALER", "DAMAGER"}
 D.roleLabel = {TANK="Tank", HEALER="Healer", DAMAGER="DPS", NONE="Unassigned"}

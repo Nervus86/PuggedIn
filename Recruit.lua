@@ -487,7 +487,50 @@ function D.convertRaid()
     D.updateParty(); D.status("Raid conversion requested.");return true
 end
 function D.open(role) return math.max(0,(D.capacity[role] or 0)-(D.filled[role] or 0)-(D.reserved[role] or 0)) end
+-- Session only. Keep the original results intact so restore needs no scan.
+local excludedPlayers={}
+function D.isExcluded(c)
+    local key=type(c)=="table" and c.key or D.key(c)
+    return key~=nil and excludedPlayers[key]~=nil
+end
+function D.excludedList()
+    local list={}
+    for key,name in pairs(excludedPlayers) do list[#list+1]={key=key,name=name} end
+    table.sort(list,function(a,b) return a.key<b.key end)
+    return list
+end
+function D.availableCandidates()
+    if not next(excludedPlayers) then return D.candidates end
+    local list={}
+    for _,c in ipairs(D.candidates) do
+        if not D.isExcluded(c) then list[#list+1]=c end
+    end
+    return list
+end
+local function refreshExclusions(message)
+    D.state.offset=0
+    D.queueScores(D.sortedCandidates(true))
+    D.status(message)
+end
+function D.excludeCandidate(c)
+    if D.inCombat() or not c or not c.key or D.key(c.name)~=c.key then return end
+    excludedPlayers[c.key]=c.name
+    refreshExclusions("Excluded "..c.name.." for this session.")
+end
+function D.restoreExcluded(key)
+    if D.inCombat() then return end
+    if key then
+        local name=excludedPlayers[key]
+        if not name then return end
+        excludedPlayers[key]=nil
+        refreshExclusions("Restored "..name..".")
+    else
+        excludedPlayers={}
+        refreshExclusions("Restored all excluded players.")
+    end
+end
 function D.fit(c)
+    if D.isExcluded(c) then return end
     for _,role in ipairs(D.roles) do if c.roles[role] and D.open(role)>0 then return role end end
 end
 function D.cycleRole(member)
@@ -505,7 +548,7 @@ function D.sortedCandidates(all)
     local out={}
     local f=D.state.role
     local noteFilter=D.state.noteFilter:lower():match("^%s*(.-)%s*$")
-    for _,c in ipairs(D.candidates) do
+    for _,c in ipairs(D.availableCandidates()) do
         local e=D.score(c)
         local level=c.level or 0
         local excluded=D.memberKeys and D.memberKeys[c.key]
@@ -553,6 +596,7 @@ function D.canInvite()
     return true
 end
 function D.invite(c,smart)
+    if D.isExcluded(c) then return end
     D.updateParty()
     local ok,why=D.canInvite()
     if not ok then D.status(why);return end

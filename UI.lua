@@ -170,6 +170,33 @@ local function classColor(class)
 end
 local f,menu,whisperOverlay,raidPlanOverlay,raidRosterOverlay,classMenu,historyOverlay
 local stopScanInput
+local requiredFunctions={
+    {"Recruit.lua","availableCandidates","excludedList","excludeCandidate","restoreExcluded","isExcluded"},
+    {"Whisper.lua","openFreeWhisper"},
+    {"History.lua","historyRoleKeys","historyRoleText"}
+}
+local runtimeFailed=false
+local function runtimeReady()
+    if runtimeFailed then return false end
+    for _,module in ipairs(requiredFunctions) do
+        for i=2,#module do
+            if type(D[module[i]])~="function" then
+                runtimeFailed=true
+                D.print("Incomplete update: missing "..module[i].." in "..module[1]..". Synchronize the Lua files and /reload.")
+                if stopScanInput then stopScanInput() end
+                if f and f:IsShown() then f:Hide() end
+                return false
+            end
+        end
+    end
+    return true
+end
+local candidateMenu,excludedMenu,excludedBtn
+local openCandidateMenu,toggleExcludedMenu,refreshExcludedMenu
+local function closeCandidatePopups(except)
+    if candidateMenu and candidateMenu~=except then candidateMenu:Hide() end
+    if excludedMenu and excludedMenu~=except then excludedMenu:Hide() end
+end
 local openHistory,historyBtn
 local modeButtons,raidClassLabels={},{}
 local groupTitle,raidPane,raidAverage,raidPending,raidConvert,raidPlanBtn,raidRosterBtn,classBtn
@@ -179,7 +206,7 @@ local listCount,scoreCount,status,source,partyCount,refreshBtn,scanAutoBtn,bestB
 local sortModes={"SMART","GS","LEVEL","NEW"}
 local sortNames={SMART="Recommended",GS="GearScore",LEVEL="Level",NEW="Newest"}
 local VISIBLE=8
-local function markDirty() D.state.offset=0;D.dirty=true end
+local function markDirty() closeCandidatePopups();D.state.offset=0;D.dirty=true end
 local function roleText(r)
     local t={}
     for _,key in ipairs(D.roles) do if r[key] then t[#t+1]=D.roleLabel[key] end end
@@ -202,6 +229,7 @@ local function showCandidateTip(row)
     end
     D.scoreTooltip(c,GameTooltip)
     D.historyTooltip(c,GameTooltip)
+    GameTooltip:AddLine("Right-click for player actions.",0.72,0.8,0.85,true)
     GameTooltip:Show()
 end
 local function createRow(parent,i)
@@ -234,9 +262,16 @@ local function createRow(parent,i)
         self.pressedKey=nil
     end,false)
     r.invite:SetScript("OnMouseDown",function(self) self.pressedKey=r.c and r.c.key end)
-    r:RegisterForClicks("RightButtonUp")
+    r:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    r:SetScript("OnMouseDown",function(self,key)
+        if key=="RightButton" then self.menuPressedKey=self.c and self.c.key end
+    end)
     r:SetScript("OnClick",function(self,key)
-        if key=="RightButton" and self.c and D.historyEntry(self.c) then openHistory(self.c.key) end
+        if key=="RightButton" and self.c then
+            local pressed=self.menuPressedKey;self.menuPressedKey=nil
+            if not pressed or pressed==self.c.key then openCandidateMenu(self,i)
+            else closeCandidatePopups();D.status("The candidate list changed. Right-click again.") end
+        else closeCandidatePopups() end
     end)
     r:SetScript("OnEnter",function(self) self.bg:SetColorTexture(unpack(C.hover));showCandidateTip(self) end)
     r:SetScript("OnLeave",function(self) self.bg:SetColorTexture(unpack(i%2==0 and C.panel or C.raised));GameTooltip:Hide() end)
@@ -328,12 +363,132 @@ local function switchSort()
 end
 -- Explicitly list each optional panel; ipairs would stop at the first nil.
 local function closePanels(except)
+    closeCandidatePopups(except)
     if menu and menu~=except then menu:Hide() end
     if whisperOverlay and whisperOverlay~=except then whisperOverlay:Hide() end
     if raidPlanOverlay and raidPlanOverlay~=except then raidPlanOverlay:Hide() end
     if raidRosterOverlay and raidRosterOverlay~=except then raidRosterOverlay:Hide() end
     if classMenu and classMenu~=except then classMenu:Hide() end
     if historyOverlay and historyOverlay~=except then historyOverlay:Hide() end
+end
+-- Context actions use an immutable name/key snapshot; a refreshed or sorted
+-- results row may be recycled for somebody else while the menu is open.
+openCandidateMenu=function(row,index)
+    if D.inCombat() or not row.c or not openHistory then return end
+    local c=row.c
+    if candidateMenu and candidateMenu:IsShown() and candidateMenu.target and candidateMenu.target.key==c.key then
+        candidateMenu:Hide();return
+    end
+    closePanels(candidateMenu);GameTooltip:Hide()
+    if not candidateMenu then
+        local m=panel(f,0,0,236,132,C.bg)
+        candidateMenu=m
+        m:SetFrameLevel(f:GetFrameLevel()+35);m:SetClampedToScreen(true);m:EnableMouse(true)
+        m.heading=font(m,10,3,188,23,14,"",C.ink)
+        button(m,205,4,23,22,"X",function() m:Hide() end)
+        button(m,8,31,220,28,"Whisper",function()
+            local target=m.target;m:Hide()
+            if target then D.openFreeWhisper(target) end
+        end)
+        m.exclude=button(m,8,64,220,28,"Exclude from list",function()
+            local target=m.target;m:Hide()
+            if target then D.excludeCandidate(target);D.render() end
+        end)
+        m.history=button(m,8,97,220,28,"Player history",function()
+            local target=m.target;m:Hide()
+            if target and D.historyEntry(target.key) then openHistory(target.key) end
+        end)
+        m:Hide()
+    end
+    local m=candidateMenu
+    m.target={name=c.name,key=c.key};m.anchor=row
+    m.heading:SetText(c.name);color(m.heading,classColor(c.class))
+    local hasHistory=D.historyEntry(c)~=nil
+    m.history:SetShown(hasHistory);m:SetHeight(hasHistory and 132 or 99)
+    m:ClearAllPoints()
+    if index>=6 then m:SetPoint("BOTTOMLEFT",row,"TOPLEFT",13,3)
+    else m:SetPoint("TOPLEFT",row,"BOTTOMLEFT",13,-3) end
+    m:Show()
+end
+local EXCLUDED_VISIBLE=6
+refreshExcludedMenu=function()
+    if not excludedMenu or not excludedMenu:IsShown() then return end
+    local m=excludedMenu
+    local list=D.excludedList()
+    if #list==0 then m:Hide();return end
+    m.offset=math.min(math.max(0,m.offset),math.max(0,#list-EXCLUDED_VISIBLE))
+    m.heading:SetText(("Excluded (%d)"):format(#list))
+    local visible=math.min(#list,EXCLUDED_VISIBLE)
+    for i,r in ipairs(m.rows) do
+        local item=list[m.offset+i];r.item=item;r:SetShown(item~=nil)
+        if item then r.player:SetText(item.name) end
+    end
+    m:SetHeight(34+visible*30+40)
+    m.restoreAll:ClearAllPoints();m.restoreAll:SetPoint("TOPLEFT",m,"TOPLEFT",8,-(34+visible*30+4))
+end
+toggleExcludedMenu=function()
+    if D.inCombat() or #D.excludedList()==0 then return end
+    if excludedMenu and excludedMenu:IsShown() then excludedMenu:Hide();return end
+    closePanels(excludedMenu);GameTooltip:Hide()
+    if not excludedMenu then
+        local m=panel(f,0,0,280,254,C.bg)
+        excludedMenu=m
+        m:SetFrameLevel(f:GetFrameLevel()+35);m:SetClampedToScreen(true);m:EnableMouse(true)
+        m.heading=font(m,10,3,230,25,14,"",C.ink)
+        button(m,249,4,23,22,"X",function() m:Hide() end)
+        m.offset=0;m.rows={}
+        local function scroll(_,delta)
+            m.offset=m.offset+(delta>0 and -1 or 1);refreshExcludedMenu()
+        end
+        m:EnableMouseWheel(true);m:SetScript("OnMouseWheel",scroll)
+        for i=1,EXCLUDED_VISIBLE do
+            local r=place(CreateFrame("Frame",nil,m),m,8,34+(i-1)*30,264,28)
+            r.player=font(r,4,0,180,28,13,"",C.ink)
+            r.restore=button(r,188,1,76,26,"Restore",function()
+                local item=r.item
+                if item then D.restoreExcluded(item.key);D.render() end
+            end)
+            r:EnableMouseWheel(true);r:SetScript("OnMouseWheel",scroll)
+            m.rows[i]=r
+        end
+        m.restoreAll=button(m,8,214,264,28,"Restore all",function() D.restoreExcluded();m:Hide();D.render() end,true)
+        m:Hide()
+    end
+    excludedMenu.offset=0
+    excludedMenu:ClearAllPoints();excludedMenu:SetPoint("TOPRIGHT",excludedBtn,"BOTTOMRIGHT",0,-3)
+    excludedMenu:Show();refreshExcludedMenu()
+end
+-- One compact native-icon strip for both the list and the detail pane.
+-- Known roles are always ordered Tank, Healer, DPS; unused slots are hidden.
+local function historyRoleStrip(parent,x,y,w,h,tooltip)
+    local strip=place(CreateFrame("Frame",nil,parent),parent,x,y,w,h)
+    strip.icons={}
+    for i=1,#D.roles do strip.icons[i]=roleIcon(strip,0,0,20,nil) end
+    strip.unknown=font(strip,0,0,w,h,13,"—",C.muted,"CENTER")
+    if tooltip then
+        strip:EnableMouse(true)
+        strip:SetScript("OnEnter",function(self)
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText("Roles played",1,1,1)
+            GameTooltip:AddLine(D.historyRoleText(self.entry),0.75,0.82,0.88,true)
+            GameTooltip:Show()
+        end)
+        strip:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    end
+    return strip
+end
+local function setHistoryRoleStrip(strip,e)
+    local roles=D.historyRoleKeys(e)
+    strip.entry=e
+    strip.unknown:SetShown(#roles==0)
+    for i,icon in ipairs(strip.icons) do
+        local role=roles[i]
+        setRoleIcon(icon,role)
+        if role then
+            icon:ClearAllPoints()
+            icon:SetPoint("CENTER",strip,"CENTER",(i-(#roles+1)/2)*24,0)
+        end
+    end
 end
 local historySorts={"RECENT","RATING","VISITS","NAME"}
 local historySortLabels={RECENT="Last played",RATING="My rating",VISITS="Most visits",NAME="Name"}
@@ -368,16 +523,19 @@ openHistory=function(key)
         local selectedKey,loadingComment,confirmForget=nil,false,false
         local listRows,ratingButtons={},{}
         local listCount=font(left,10,47,590,19,12,"",C.muted)
-        font(left,13,67,180,22,12,"PLAYER",C.muted)
-        font(left,206,67,66,22,12,"RATING",C.muted,"CENTER")
-        font(left,284,67,52,22,12,"VISITS",C.muted,"CENTER")
-        font(left,349,67,231,22,12,"LAST PLAYED",C.muted)
+        font(left,13,67,150,22,12,"PLAYER",C.muted)
+        font(left,170,67,80,22,12,"ROLES",C.muted,"CENTER")
+        font(left,254,67,64,22,12,"RATING",C.muted,"CENTER")
+        font(left,325,67,52,22,12,"VISITS",C.muted,"CENTER")
+        font(left,390,67,205,22,12,"LAST PLAYED",C.muted)
         local orderBtn
         local empty=font(left,14,195,582,60,14,"",C.muted,"CENTER")
         empty:SetWordWrap(true)
         local details=place(CreateFrame("Frame",nil,right),right,0,0,408,446)
         local name=font(details,14,10,380,30,22,"",C.ink)
-        local info=font(details,14,43,380,20,13,"",C.muted)
+        local info=font(details,14,43,150,20,13,"",C.muted)
+        font(details,166,43,126,20,12,"Roles played",C.muted,"RIGHT")
+        local detailRoles=historyRoleStrip(details,300,41,94,24,true)
         local last=font(details,14,68,380,23,14,"",C.ink)
         local visits=font(details,14,92,380,22,12,"",C.muted)
         line(details,14,121,380)
@@ -430,7 +588,8 @@ openHistory=function(key)
             details:SetShown(e~=nil);noSelection:SetShown(e==nil)
             if not e then return end
             name:SetText(e.name);color(name,classColor(e.class))
-            info:SetText(D.classLabel(e.class).." · "..(D.roleLabel[e.role] or "Unassigned"))
+            info:SetText(D.classLabel(e.class))
+            setHistoryRoleStrip(detailRoles,e)
             last:SetText("Last: "..(D.clean(e.lastInstance)~="" and D.clean(e.lastInstance) or "Unknown instance"))
             visits:SetText(("%d visits · %s"):format(D.historyVisits(e),D.historyAge(e.lastSeen)))
         end
@@ -522,11 +681,12 @@ openHistory=function(key)
         for i=1,HISTORY_VISIBLE do
             local r=place(CreateFrame("Button",nil,left),left,10,91+(i-1)*35,590,34)
             r.bg=rect(r,i%2==0 and C.panel or C.raised)
-            r.name=font(r,5,0,185,20,14,"",C.ink)
-            r.sub=font(r,5,19,185,14,11,"",C.muted)
-            r.rating=font(r,195,0,66,34,13,"",C.gold,"CENTER")
-            r.visits=font(r,274,0,52,34,13,"",C.ink,"CENTER")
-            r.last=font(r,339,0,245,34,12,"",C.muted)
+            r.name=font(r,5,0,150,20,14,"",C.ink)
+            r.sub=font(r,5,19,150,14,11,"",C.muted)
+            r.historyRoles=historyRoleStrip(r,160,0,80,34,false)
+            r.rating=font(r,244,0,64,34,13,"",C.gold,"CENTER")
+            r.visits=font(r,315,0,52,34,13,"",C.ink,"CENTER")
+            r.last=font(r,380,0,205,34,12,"",C.muted)
             r:SetScript("OnClick",function(self) if self.item then selectPlayer(self.item.key) end end)
             r:SetScript("OnEnter",function(self)
                 if not self.item then return end
@@ -555,6 +715,7 @@ openHistory=function(key)
                     local e=item.entry
                     r.name:SetText(e.name);color(r.name,classColor(e.class))
                     r.sub:SetText(D.classLabel(e.class)..(D.historyComment(e)~="" and " · note" or ""))
+                    setHistoryRoleStrip(r.historyRoles,e)
                     local rating=D.historyRating(e)
                     r.rating:SetText(rating>0 and rating.."/5" or "—")
                     r.visits:SetText(tostring(D.historyVisits(e)))
@@ -858,6 +1019,8 @@ local function buildRecruitPanel(parent)
     local main=panel(parent,246,68,MAIN_WIDTH,524)
     font(main,12,5,340,26,19,"Find players")
     listCount=font(main,MAIN_WIDTH-254,5,242,26,13,"",C.muted,"RIGHT")
+    excludedBtn=button(main,MAIN_WIDTH-500,5,220,26,"Excluded (0)",toggleExcludedMenu)
+    excludedBtn:Hide()
     dungeonBtn=dropdownButton(main,12,37,MAIN_WIDTH-376,34,"",toggleMenu)
     scanAutoBtn=button(main,MAIN_WIDTH-354,37,136,34,"Auto Scan: OFF",function()
         D.toggleAutoScan();if stopScanInput then stopScanInput() end;D.render()
@@ -915,12 +1078,13 @@ local function buildRecruitPanel(parent)
     local list=place(CreateFrame("Frame",nil,main),main,5,175,ROW_WIDTH,336)
     list:EnableMouseWheel(true)
     list:SetScript("OnMouseWheel",function(_,d)
+        closeCandidatePopups()
         D.state.offset=math.max(0,D.state.offset+(d>0 and -3 or 3));D.dirty=true
     end)
     for i=1,VISIBLE do
         rows[i]=createRow(list,i)
         rows[i]:EnableMouseWheel(true)
-        rows[i]:SetScript("OnMouseWheel",function(_,d) D.state.offset=math.max(0,D.state.offset+(d>0 and -3 or 3));D.dirty=true end)
+        rows[i]:SetScript("OnMouseWheel",function(_,d) closeCandidatePopups();D.state.offset=math.max(0,D.state.offset+(d>0 and -3 or 3));D.dirty=true end)
     end
     empty=font(list,10,100,ROW_WIDTH-20,60,17,"Choose a dungeon and scan.",C.muted,"CENTER")
 end
@@ -987,7 +1151,10 @@ local function build()
     line(f,14,601,W-28)
     status=font(f,16,607,W-125,31,13,"",C.muted)
     font(f,W-90,607,72,31,11,"v"..D.VERSION,C.muted,"RIGHT")
-    f:SetScript("OnShow",function() D.indexScores();D.updateParty();D.dirty=true;D.render() end)
+    f:SetScript("OnShow",function()
+        if not runtimeReady() then return end
+        D.indexScores();D.updateParty();D.dirty=true;D.render()
+    end)
     f:SetScript("OnHide",function() D.resetAutoScanTimer();if stopScanInput then stopScanInput() end;closePanels() end)
     f:Hide()
 end
@@ -1001,6 +1168,7 @@ local function updateScanButton()
     end
 end
 function D.render()
+    if not runtimeReady() then return end
     if not f or not f:IsShown() or D.inCombat() then return end
     D.dirty=false
     local list=D.sortedCandidates(false)
@@ -1009,7 +1177,13 @@ function D.render()
     updateScanButton()
     scanAutoBtn:SetText(D.db.autoScan and "Auto Scan: ON" or "Auto Scan: OFF")
     scanAutoBtn:Select(D.db.autoScan)
-    listCount:SetText(("%d / %d candidates"):format(#list,#D.candidates))
+    local available=D.availableCandidates()
+    local total=#available
+    listCount:SetText(("%d / %d candidates"):format(#list,total))
+    local excludedCount=#D.excludedList()
+    excludedBtn:SetText(("Excluded (%d)"):format(excludedCount))
+    excludedBtn:SetShown(excludedCount>0)
+    refreshExcludedMenu()
     local stats=D.scoreStats
     scoreCount:SetText(("%d GS · %d pending · %d ?"):format(stats.known,stats.pending,stats.unknown))
     source:SetText(("%s  ·  %d sent / %d replies"):format(D.queryState(),D.scoreDiagnostics.sent,D.scoreDiagnostics.replies))
@@ -1110,18 +1284,24 @@ function D.render()
             row.invite:SetAlpha(can and 1 or 0.52)
         end
     end
+    if candidateMenu and candidateMenu:IsShown() then
+        local anchor,target=candidateMenu.anchor,candidateMenu.target
+        if not anchor or not anchor.c or not target or anchor.c.key~=target.key then candidateMenu:Hide() end
+    end
     empty:SetShown(#list==0)
-    if #D.candidates==0 then empty:SetText(D.searching() and "Searching Group Finder…" or (raid and "Choose a raid and scan." or "Choose a dungeon and scan."))
+    if total==0 and #D.candidates>0 then empty:SetText("All candidates excluded. Use Excluded to restore players.")
+    elseif total==0 then empty:SetText(D.searching() and "Searching Group Finder…" or (raid and "Choose a raid and scan." or "Choose a dungeon and scan."))
     else empty:SetText("No players match the current filters.") end
     local age=D.lastResultAge()
     local protected=false
     if D.state.noteFilter~="" then
-        for _,c in ipairs(D.candidates) do if D.protectedNote(c.comment) then protected=true;break end end
+        for _,c in ipairs(available) do if D.protectedNote(c.comment) then protected=true;break end end
     end
     status:SetText((protected and "Protected notes cannot be searched; shown anyway.   ·   " or "")..
         D.state.status..(age and ("   ·   "..age.."s since scan") or ""))
 end
 function D.toggle()
+    if not runtimeReady() then return end
     if not f then return end
     if f:IsShown() then f:Hide() else f:Show() end
 end
@@ -1132,7 +1312,7 @@ local mouseHooked,mouseHookAttempted=false,false
 local function recruitmentActive()
     if not f or not f:IsShown() or D.inCombat() then return false end
     if D.call(f.IsVisible,f)==false then return false end
-    for _,panel in pairs({menu,classMenu,historyOverlay,raidPlanOverlay,raidRosterOverlay,whisperOverlay}) do
+    for _,panel in pairs({menu,classMenu,historyOverlay,raidPlanOverlay,raidRosterOverlay,whisperOverlay,candidateMenu,excludedMenu}) do
         if panel:IsShown() then return false end
     end
     if LFGListFrame and D.call(LFGListFrame.IsVisible,LFGListFrame) then return false end
@@ -1151,6 +1331,7 @@ stopScanInput=function()
     end
 end
 local function onScanHardwareInput()
+    if not runtimeReady() then return end
     if not recruitmentActive() or typingInGame() or not D.autoScanReady() then return end
     -- Do not store, reinterpret or consume the pressed key / clicked button.
     -- A genuine input event can attempt the usual native search exactly once.
@@ -1210,10 +1391,11 @@ end
 local events=CreateFrame("Frame")
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","LFG_LIST_SEARCH_RESULTS_RECEIVED",
     "LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_SEARCH_FAILED","LFG_LIST_ROLE_UPDATE","PLAYER_ROLES_ASSIGNED","CHAT_MSG_SYSTEM","CHAT_MSG_ADDON",
-    "ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED"}) do
+    "ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","GLOBAL_MOUSE_DOWN"}) do
     pcall(events.RegisterEvent,events,event)
 end
 events:SetScript("OnEvent",function(_,event,...)
+    if not runtimeReady() then return end
     local ok,err=pcall(function(...)
         if event=="PLAYER_LOGIN" then
             D.initDB();D.indexScores();D.updateParty();build();D.buildMinimap()
@@ -1221,13 +1403,21 @@ events:SetScript("OnEvent",function(_,event,...)
         elseif not D.db then return
         elseif event=="PLAYER_ENTERING_WORLD" then D.buildMinimap();D.historyTick(true)
         elseif event=="GROUP_ROSTER_UPDATE" then D.updateParty();D.historyTick(true);D.dirty=true
-        elseif event=="LFG_LIST_ROLE_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" then D.updateParty();D.dirty=true
+        elseif event=="LFG_LIST_ROLE_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" then
+            D.updateParty()
+            if event=="PLAYER_ROLES_ASSIGNED" then D.historyTick(true) end
+            D.dirty=true
         elseif event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" then D.resultsReceived()
         elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" then D.resultChanged()
         elseif event=="LFG_LIST_SEARCH_FAILED" then D.searchFailed()
         elseif event=="CHAT_MSG_SYSTEM" then D.scoreSystemMessage(...)
         elseif event=="CHAT_MSG_ADDON" then D.scoreMessage(...)
+        elseif event=="GLOBAL_MOUSE_DOWN" then
+            for _,popup in pairs({candidateMenu,excludedMenu}) do
+                if popup:IsShown() and D.call(popup.IsMouseOver,popup)==false then popup:Hide() end
+            end
         elseif event=="PLAYER_REGEN_DISABLED" then
+            closeCandidatePopups()
             D.autoScanTick(false);stopScanInput();if f and f:IsShown() then updateScanButton() end
         elseif event=="PLAYER_REGEN_ENABLED" then D.buildMinimap();D.resultChanged();D.dirty=true
         else
@@ -1241,6 +1431,7 @@ local acc,reported=0,false
 events:SetScript("OnUpdate",function(_,dt)
     acc=acc+dt
     if acc<0.5 or not D.db then return end
+    if not runtimeReady() then return end
     acc=0
     -- History tracking does not depend on the recruitment window being open;
     -- read-only instance/roster observations also run during combat.
@@ -1258,7 +1449,7 @@ events:SetScript("OnUpdate",function(_,dt)
         local shown,visible=D.sortedCandidates(false),{}
         local offset=math.min(math.max(0,D.state.offset),math.max(0,#shown-VISIBLE))
         for i=1,VISIBLE do if shown[offset+i] then visible[#visible+1]=shown[offset+i] end end
-        D.scoreTick(D.candidates,D.activeResults(),visible)
+        D.scoreTick(D.availableCandidates(),D.activeResults(),visible)
         D.render()
     end)
     if not ok and not reported then reported=true;D.print("Update error: "..tostring(err)) end
@@ -1267,6 +1458,7 @@ function PuggedIn_OnAddonCompartmentClick() D.toggle() end
 SLASH_PUGGEDIN1="/pgi"
 SLASH_PUGGEDIN2="/puggedin"
 SlashCmdList.PUGGEDIN=function(msg)
+    if not runtimeReady() then return end
     if msg=="status" or msg=="debug" then
         D.printScoreDebug();D.printRecruitDebug()
     elseif msg=="retry" then
