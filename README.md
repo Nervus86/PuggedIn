@@ -1,0 +1,229 @@
+<p align="center">
+  <img src="Media/Icon.png" alt="PuggedIn logo" width="112" height="112">
+</p>
+
+<h1 align="center">PuggedIn</h1>
+
+<p align="center">
+  <strong>Good groups start with the right connections.</strong>
+</p>
+
+<p align="center">
+  A modern dungeon and raid recruitment addon for World of Warcraft Forever.
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#commands">Commands</a> ·
+  <a href="#faq">FAQ</a>
+</p>
+
+---
+
+Building a dungeon group or raid should not mean switching between windows, hovering over every player to check their gear, or missing important Group Finder notes.
+
+**PuggedIn** brings player recruitment, party composition, GearScore, item level and listing notes together in a single, purpose-built dashboard. Find the right tank, healer or DPS for your next run, without losing sight of what the group actually needs. Switch between **Dungeons** and **Raids** in the header to recruit for five-player parties or larger groups.
+
+Designed for **WoW Forever**, with optional **GearScore Forever** integration. PuggedIn is a standalone addon, not a patch for another recruitment addon.
+
+## Features
+
+| Feature | What it does |
+| --- | --- |
+| ⚡ Automatic GearScore | Shows cached scores immediately and queues missing scores when search results arrive. No need to hover over each player. |
+| 📝 Group Finder notes | Displays players' original listing notes directly in the results, with full-note tooltips and plain-text search. |
+| 🛡️ Native role icons | Uses World of Warcraft's familiar tank, healer and DPS icons for fast visual recognition. |
+| 👥 Party and raid composition | Tracks party or raid members, assigned roles, open slots and pending invitations. Plan raids for 10, 20 or 40 players with adjustable role targets. |
+| ⚔️ Raid roster | Inspect all eight raid subgroups, local role assignments, class counts and average cached GearScore with the number of known scores. |
+| 🎯 Smart recruitment | Recommends a candidate for an open role or lets you invite a specific player directly. |
+| 🔎 Powerful filters | Filter by class, role, needed roles, minimum level, minimum GearScore and listing notes. Sort by recommendation, score, level or newest listing. |
+| 💬 Invite whispers | Optionally send a personalized recruitment message when you manually invite someone, with the PuggedIn signature. |
+| ⭐ Player history | Keeps a private history of players observed with you in dungeon and raid instances. Rate each player from 1 to 5, add a personal note, and recognize returning candidates. |
+| 📍 Minimap launcher | Open the dashboard with a click, drag the custom blue icon into position, or right-click to access whisper settings. |
+
+## Installation
+
+### Requirements
+
+- World of Warcraft Forever, client version 1.60.1 (interface `16001`).
+- **GearScore Forever 1.6.5** is optional but recommended for GearScore and item-level information.
+- No dependency on UltimateGroup or Wuber.
+
+### Manual installation
+
+1. Download the PuggedIn release ZIP.
+2. Close the game.
+3. Extract the `PuggedIn` folder into your game's `Interface/AddOns/` directory.
+4. Launch the game and enable **PuggedIn** from the AddOns menu. Enable **GearScore Forever** too if you want gear information.
+5. Click the blue **Pi** icon on the minimap or enter `/pgi` in chat.
+
+The installation should look like this:
+
+```text
+Interface/
+└── AddOns/
+    └── PuggedIn/
+        ├── PuggedIn.toc
+        ├── Core.lua
+        ├── Scores.lua
+        ├── Whisper.lua
+        ├── Recruit.lua
+        ├── History.lua
+        ├── Minimap.lua
+        ├── UI.lua
+        └── Media/
+            ├── Icon.tga
+            └── Icon.png
+```
+
+When updating, replace the addon files with the new release. Your saved settings are stored separately by WoW.
+
+## Quick start
+
+1. **Open PuggedIn** from the minimap or with `/pgi`.
+2. Select **Dungeons** or **Raids**, then **choose an activity** using the searchable selector.
+3. **Check your composition** and set recruitment roles by clicking party cards or raid roster entries. In Raid mode, open **Composition** to adjust your targets.
+4. Click **Scan players** to load candidates from Group Finder.
+5. Compare available GearScores, item levels, roles and notes. Apply filters if needed.
+6. Click **Invite** on a candidate or **Invite recommended** to fill an open role.
+
+Every scan and invitation is initiated by you. PuggedIn does not automatically invite players.
+
+## Raid recruitment
+
+Select **Raids** in the header. PuggedIn discovers the client's raid category and activity list from Group Finder, separately from dungeons. Raid support in v0.6.0 is experimental until verified against the live WoW Forever client.
+
+- **Composition:** choose 10, 20 or 40 players and set the tank, healer and DPS targets. The counts must add up to the selected size. Presets and custom compositions are saved per character; the suggested maximum is taken from activity metadata when the client provides a supported size.
+- **Roster:** review all eight actual raid subgroups. The members' class colors, role icons and available cached GearScores are shown. Click a member to update their *local recruitment role*; PuggedIn does not move players between in-game subgroups or change official role assignments.
+- **Class mix:** see class counts, including absent classes (zero). Use the class filter on the candidate list to find a specific class.
+- **Average GearScore:** based only on raid members with valid cached scores, with the number of known scores displayed. Unknown scores are not counted as zero.
+- **Invite reservations:** incoming invitations reserve a seat for up to 45 seconds. PuggedIn checks planned capacity, actual group size, pending invitations and leader/raid assistant permissions.
+- **Convert to raid:** start by inviting players into a party. When you need more than five players, the party leader must click **Convert to raid** (if supported by the client). No automatic conversion or invitations occur.
+
+The raid search still recruits solo candidates, not existing groups. If the client does not expose a raid category or usable activities, PuggedIn reports this instead of searching an unrelated category. Use `/pgi debug` to print the detected category, activity count and roster diagnostics.
+
+## Player history (v0.7.0)
+
+Good groups are worth remembering. The **History** tab collects characters observed with you in a dungeon or raid instance — even while the PuggedIn window is closed.
+
+- See character names, class, number of observed visits together, last instance and recency.
+- Choose a personal rating from **1 to 5**, or leave the player unrated. Write or edit a private comment (up to 500 bytes).
+- Search by name, class, instance or comment, and sort by last played, personal rating, visit count or name.
+- Recognize previously encountered players in recruitment results: their rating and visit count appear below their name. Hover over the row to read your comment, or right-click to open the editor.
+- Right-click a known party or raid member to edit their history. Use **Forget** and its confirmation to delete a record; it will not be recreated during the same visit.
+
+History is stored in WoW SavedVariables, shared by your characters on the same reported realm. It is not uploaded, sent to other players, used to automatically exclude candidates or included in invite whispers.
+
+A visit is recorded only when the client confirms that a connected group member is visible or in group range while you are inside a dungeon or raid. Merely sending an invitation, grouping in town or finding a candidate does not create history. A continuous observed instance visit counts once per character; this is not a dungeon-completion counter. Players whom the client never exposes as nearby may be missing, and history begins when the addon is installed.
+
+## GearScore without the guesswork
+
+PuggedIn checks GearScore Forever's existing cache as soon as candidates appear. Missing or stale scores are queried automatically in the background while the dashboard is open, prioritizing visible candidates. Incoming validated scores update the list without any mouse interaction.
+
+| Display | Meaning |
+| --- | --- |
+| Yellow score | Cached score obtained through inspection. |
+| Teal score with an asterisk | Score reported through a compatible player's addon. |
+| Queued / waiting | An automatic score request is pending. |
+| No reply / unavailable / refused | A score could not be retrieved. This does **not** mean the player has zero GearScore. |
+
+Hovering over a row shows the score source, age, available item level and delivery status. Hovering never triggers a request.
+
+**Important:** remote GearScore is not available for every player. The other player must have a compatible GearScore Forever addon with sharing enabled, and the server must deliver the addon message. PuggedIn cannot inspect arbitrary remote players or bypass these restrictions.
+
+Requests are rate-limited (one every two seconds, no more than 24 per minute, with a normal ten-minute per-character cooldown). They pause when the window is hidden, in combat or when the search results expire. Use the Auto GearScore toggle to disable automatic queries.
+
+## Group Finder notes matter
+
+A player might be looking for a quest run, a specific boss, a full clear or a particular loot arrangement. PuggedIn gives those notes their own column instead of hiding them behind a tooltip.
+
+- Hover over a row to read the complete note.
+- Use **Find notes** to search readable comments.
+- Notes protected by the game's Kstring mechanism are passed unchanged to the native renderer. These rows remain visible during a note search because the addon cannot read the protected text.
+
+## Invite messages
+
+Make invitations more personal without typing the same message repeatedly.
+
+Open **Whisper settings** from the sidebar, right-click the minimap icon or enter `/pgi whisper`. Edit the message and preview it. Every recruitment whisper includes the fixed signature `(via PuggedIn)`.
+
+**Default template**
+
+> Hey {name}! I'm putting together a group for {dungeon}. Would you like to join as {role}? (via PuggedIn)
+
+| Placeholder | Replaced with |
+| --- | --- |
+| `{name}` | The candidate's character name |
+| `{dungeon}` | Selected dungeon or raid (backward-compatible placeholder) |
+| `{activity}` | Same as `{dungeon}`; convenient for raid recruitment |
+| `{role}` | The role for which the candidate is being invited |
+| `{addon}` | PuggedIn |
+
+Invite whispers are enabled by default. From v0.5.2, the signature is automatically appended to every non-empty recruitment whisper and cannot be disabled separately. Disable **Whisper on invite** to send the group invitation alone. A whisper is attempted only after a manual group invitation is requested without a synchronous rejection. It is not sent by scanning or score lookups, and no separate advertising messages are sent. There is a five-minute per-character whisper cooldown and a 255-byte message limit. The game may still refuse delivery.
+
+## Minimap controls
+
+| Action | Result |
+| --- | --- |
+| Left-click | Open or close PuggedIn |
+| Right-click | Open invite whisper settings |
+| Drag | Reposition the minimap icon |
+| `/pgi minimap` | Hide or restore the icon |
+
+The icon's position and visibility are saved between sessions.
+
+## Commands
+
+| Command | Description |
+| --- | --- |
+| `/pgi` or `/puggedin` | Open or close the dashboard |
+| `/pgi whisper` | Open invite whisper settings |
+| `/pgi minimap` | Toggle the minimap icon |
+| `/pgi raid` or `/pgi dungeon` | Open the dashboard and select the recruitment mode |
+| `/pgi composition` | Open the raid composition planner in Raid mode |
+| `/pgi roster` | Open the raid subgroup roster in Raid mode |
+| `/pgi history` | Open your private player history |
+| `/pgi debug` or `/pgi status` | Print GearScore, Group Finder category and roster diagnostics |
+| `/pgi retry` | Resume a paused GearScore queue without bypassing cooldowns |
+
+## FAQ
+
+**Why do some players have no GearScore?**  
+They may not have a recent cached score, may not use a compatible addon with sharing enabled, or may not respond to addon messages. Unknown is not the same as zero.
+
+**Can I use PuggedIn without GearScore Forever?**  
+Yes. Recruitment, party management, notes, role filters and the minimap launcher still work. GearScore and item level may be unavailable.
+
+**Does PuggedIn send invitations or whispers automatically?**  
+No automatic invitations are sent. A recruitment whisper can accompany a manually initiated invitation if the option is enabled. Automatic GearScore requests are separate, rate-limited addon messages.
+
+**Does it replace the entire Group Finder?**  
+Not yet. PuggedIn focuses on finding solo candidates for dungeon and raid groups. Creating or managing your own Group Finder listing, recruiting existing groups, raid lockout verification, subgroup reassignment and loot management are not implemented. Run a fresh scan when needed.
+
+**Does it work with retail WoW, Classic or other servers?**  
+PuggedIn targets WoW Forever. Compatibility with other clients or servers has not been established.
+
+## Development status and feedback
+
+PuggedIn is currently in early development. The Lua modules have been syntax-checked and exercised in a simulated WoW client, including raid category discovery, 10/20/40-player capacities, subgroup display, role plans, raid conversion and invite permissions. The history module has also been tested for instance observations, visit deduplication, persistence, the local editor and closed-window tracking. Actual raid category availability, proximity signals and API behavior still require confirmation on WoW Forever; gear availability and protected note rendering also depend on the client.
+
+Bug reports and feature requests are welcome. When reporting an issue, include:
+
+- PuggedIn version and client version
+- Steps to reproduce the issue
+- Relevant screenshot or Lua error, if available
+- Output of `/pgi debug` for GearScore or raid recruitment problems
+
+To display Lua errors in the client, run `/console scriptErrors 1`.
+
+## License
+
+PuggedIn's source code is released under the [MIT License](LICENSE).
+
+PuggedIn is an independent community project. It is not affiliated with or endorsed by Blizzard Entertainment, the World of Warcraft Forever team, GearScore Forever, or LinkedIn. World of Warcraft and its in-game assets belong to their respective owners.
+
+---
+
+<p align="center"><strong>Find your people. Fill your group. Get into the instance.</strong></p>
