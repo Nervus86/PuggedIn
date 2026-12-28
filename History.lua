@@ -30,20 +30,22 @@ end
 function D.historyVisits(e)
     return math.max(0,math.floor(D.number(e and e.visits,0)))
 end
--- Treat user-entered notes as plain text, never as WoW markup or protected
--- Kstrings. Trim and bound in bytes without splitting a UTF-8 code point.
+-- Keep the draft and persisted text within the same UTF-8 byte limit.
+-- Do not remove trailing whitespace in the live editor while the user types.
+function D.historyLimitComment(s)
+    s=D.safe(s)
+    if type(s)~="string" then return "" end
+    if #s<=COMMENT_MAX then return s end
+    local n=COMMENT_MAX
+    while n>0 and s:byte(n+1) and s:byte(n+1)>=128 and s:byte(n+1)<192 do n=n-1 end
+    return s:sub(1,n)
+end
+-- Treat user-entered notes as plain text, never as WoW markup or protected strings.
 local function safeComment(s)
     s=D.safe(s)
     if type(s)~="string" then return "" end
     s=s:gsub("|",""):gsub("\r\n","\n"):gsub("\r","\n"):gsub("[%z\1-\8\11\12\14-\31\127]"," "):gsub("^%s+",""):gsub("%s+$","")
-    if #s>COMMENT_MAX then
-        local n=COMMENT_MAX
-        -- If the following byte is a continuation, back up to before the
-        -- incomplete codepoint, rather than save invalid UTF-8.
-        while n>0 and s:byte(n+1) and s:byte(n+1)>=128 and s:byte(n+1)<192 do n=n-1 end
-        s=s:sub(1,n):gsub("%s+$","")
-    end
-    return s
+    return (D.historyLimitComment(s):gsub("%s+$",""))
 end
 function D.historyComment(e)
     return safeComment(type(e)=="table" and e.comment or "")
@@ -53,8 +55,10 @@ function D.historySet(key,rating,comment)
     local e=db and db[key]
     rating=D.number(rating)
     if not validEntry(key,e) or not rating or rating<0 or rating>5 or rating~=math.floor(rating) then return false end
+    local text=safeComment(comment)
+    if e.rating==rating and e.comment==text then return true end
     e.rating=rating
-    e.comment=safeComment(comment)
+    e.comment=text
     D.historyRevision=(D.historyRevision or 0)+1
     D.dirty=true
     return true

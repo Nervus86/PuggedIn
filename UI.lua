@@ -1,5 +1,13 @@
 local _,D=...
-local W,H=1110,650
+local W,H=1266,650
+local MAIN_WIDTH=W-260
+local ROW_WIDTH=MAIN_WIDTH-10
+-- Single source of geometry for both the candidate rows and their headers.
+local columns={
+    player={x=13,w=180},location={x=199,w=148},roles={x=355,w=111},
+    level={x=467,w=39},score={x=511,w=70},ilvl={x=589,w=46},
+    notes={x=647,w=242},invite={x=901,w=84}
+}
 local C={
     bg={0.038,0.055,0.079,1}, panel={0.063,0.088,0.12,1}, raised={0.095,0.126,0.164,1},
     border={0.15,0.20,0.26,1}, hover={0.16,0.23,0.29,1}, ink={0.93,0.96,0.98},
@@ -54,6 +62,23 @@ local function button(parent,x,y,w,h,txt,onClick,primary)
         self.selected=yes
         self.bg:SetColorTexture(unpack(yes and C.hover or primary and C.accent or C.raised))
         color(self.label,yes and C.accent or primary and C.darkText or C.ink)
+    end
+    return b
+end
+-- Native solid textures form a tiny down triangle, independent of font and
+-- atlas availability. Keep it at the right edge, clear of long selector labels.
+local function dropdownButton(parent,x,y,w,h,txt,onClick)
+    local b=button(parent,x,y,w,h,txt,onClick,false)
+    b.label:ClearAllPoints()
+    b.label:SetPoint("TOPLEFT",b,"TOPLEFT",26,0)
+    b.label:SetWidth(w-52)
+    b.dropdownArrow={}
+    for i=1,6 do
+        local t=b:CreateTexture(nil,"ARTWORK")
+        t:SetSize(13-2*i,1)
+        t:SetPoint("CENTER",b,"RIGHT",-15,3.5-i)
+        t:SetColorTexture(C.muted[1],C.muted[2],C.muted[3],1)
+        b.dropdownArrow[i]=t
     end
     return b
 end
@@ -144,12 +169,13 @@ local function classColor(class)
     return C.ink
 end
 local f,menu,whisperOverlay,raidPlanOverlay,raidRosterOverlay,classMenu,historyOverlay
+local stopScanInput
 local openHistory,historyBtn
 local modeButtons,raidClassLabels={},{}
 local groupTitle,raidPane,raidAverage,raidPending,raidConvert,raidPlanBtn,raidRosterBtn,classBtn
 local rows,partyCards,roleButtons={}, {}, {}
 local filters={}
-local listCount,scoreCount,status,source,partyCount,refreshBtn,bestBtn,dungeonBtn,sortBtn,unknownBtn,autoBtn,whisperBtn,empty
+local listCount,scoreCount,status,source,partyCount,refreshBtn,scanAutoBtn,bestBtn,dungeonBtn,sortBtn,unknownBtn,autoBtn,whisperBtn,empty
 local sortModes={"SMART","GS","LEVEL","NEW"}
 local sortNames={SMART="Recommended",GS="GearScore",LEVEL="Level",NEW="Newest"}
 local VISIBLE=8
@@ -168,7 +194,8 @@ local function showCandidateTip(row)
     GameTooltip:AddLine(("Level %s · %s"):format(c.level or "?",c.className~="" and c.className or c.class or ""),1,1,1)
     GameTooltip:AddLine("Roles: "..roleText(c.roles),0.7,0.76,0.8,true)
     if c.spec~="" then GameTooltip:AddLine(c.spec,0.7,0.76,0.8) end
-    if c.area~="" then GameTooltip:AddLine(c.area,0.7,0.76,0.8) end
+    GameTooltip:AddLine("Location:",0.57,0.65,0.72)
+    GameTooltip:AddLine(c.area~="" and D.noteDisplay(c.area) or "Unavailable",0.7,0.76,0.8,true)
     if c.comment~="" then
         GameTooltip:AddLine("Group Finder note:",0.57,0.65,0.72)
         GameTooltip:AddLine(D.noteDisplay(c.comment),0.96,0.89,0.74,true)
@@ -178,25 +205,29 @@ local function showCandidateTip(row)
     GameTooltip:Show()
 end
 local function createRow(parent,i)
-    local r=place(CreateFrame("Button",nil,parent),parent,0,(i-1)*42,840,40)
+    local r=place(CreateFrame("Button",nil,parent),parent,0,(i-1)*42,ROW_WIDTH,40)
     r.bg=rect(r,i%2==0 and C.panel or C.raised)
     local stripe=r:CreateTexture(nil,"ARTWORK")
     stripe:SetPoint("TOPLEFT",r,"TOPLEFT",0,0);stripe:SetSize(3,40);stripe:SetColorTexture(unpack(C.border))
     r.stripe=stripe
-    r.name=font(r,13,2,180,20,15,"",C.ink)
-    r.sub=font(r,13,21,180,15,11,"",C.muted)
+    r.name=font(r,columns.player.x,2,columns.player.w,20,15,"",C.ink)
+    r.sub=font(r,columns.player.x,21,columns.player.w,15,11,"",C.muted)
+    r.location=font(r,columns.location.x,3,columns.location.w,34,13,"",C.ink)
+    r.location:SetWordWrap(true)
+    if r.location.SetMaxLines then pcall(r.location.SetMaxLines,r.location,2) end
+    if r.location.SetNonSpaceWrap then pcall(r.location.SetNonSpaceWrap,r.location,true) end
     r.roleIcons={}
     for i,role in ipairs(D.roles) do
-        r.roleIcons[role]=roleIcon(r,199+(i-1)*32,7,26,role)
+        r.roleIcons[role]=roleIcon(r,columns.roles.x+(i-1)*32,7,26,role)
     end
-    r.level=font(r,311,0,39,40,13,"",C.ink,"CENTER")
-    r.score=font(r,355,0,70,40,15,"",C.gold,"RIGHT")
-    r.ilvl=font(r,433,0,46,40,12,"",C.muted,"CENTER")
-    r.notes=font(r,491,3,242,34,13,"",C.note)
+    r.level=font(r,columns.level.x,0,columns.level.w,40,13,"",C.ink,"CENTER")
+    r.score=font(r,columns.score.x,0,columns.score.w,40,15,"",C.gold,"RIGHT")
+    r.ilvl=font(r,columns.ilvl.x,0,columns.ilvl.w,40,12,"",C.muted,"CENTER")
+    r.notes=font(r,columns.notes.x,3,columns.notes.w,34,13,"",C.note)
     r.notes:SetWordWrap(true)
     if r.notes.SetMaxLines then pcall(r.notes.SetMaxLines,r.notes,2) end
     if r.notes.SetNonSpaceWrap then pcall(r.notes.SetNonSpaceWrap,r.notes,true) end
-    r.invite=button(r,745,6,84,28,"Invite",function(self)
+    r.invite=button(r,columns.invite.x,6,columns.invite.w,28,"Invite",function(self)
         local c=r.c
         if c and (not self.pressedKey or self.pressedKey==c.key) then D.invite(c,false)
         elseif self.pressedKey then D.status("The candidate list changed. Click the intended player again.") end
@@ -210,6 +241,20 @@ local function createRow(parent,i)
     r:SetScript("OnEnter",function(self) self.bg:SetColorTexture(unpack(C.hover));showCandidateTip(self) end)
     r:SetScript("OnLeave",function(self) self.bg:SetColorTexture(unpack(i%2==0 and C.panel or C.raised));GameTooltip:Hide() end)
     return r
+end
+local function ownRoleTip(member)
+    if not member.isSelf then return end
+    local descriptions={
+        finder="Auto: current Group Finder role",
+        savedFinder="Auto: saved Group Finder role",
+        group="Auto: assigned group role",
+        manual="Manual: local PuggedIn role",
+        multiple="Multiple Group Finder roles selected. Choose a recruitment role.",
+        none="No Group Finder role selected.",
+        unavailable="Group Finder role not available on this client."
+    }
+    GameTooltip:AddLine(descriptions[member.roleSource] or "Auto role",0.72,0.8,0.85,true)
+    GameTooltip:AddLine("Click to cycle your role: Auto, Tank, Healer, DPS, Auto.",0.72,0.8,0.85,true)
 end
 local function createPartyCard(parent,i)
     local r=place(CreateFrame("Button",nil,parent),parent,12,105+(i-1)*51,196,45)
@@ -230,7 +275,8 @@ local function createPartyCard(parent,i)
         if not self.member then return end
         GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
         GameTooltip:SetText(self.member.name,1,1,1)
-        GameTooltip:AddLine("Click to change the party role.",0.72,0.8,0.85,true)
+        if self.member.isSelf then ownRoleTip(self.member)
+        else GameTooltip:AddLine("Click to change the party role.",0.72,0.8,0.85,true) end
         D.scoreTooltip(self.member,GameTooltip);D.historyTooltip(self.member,GameTooltip);GameTooltip:Show()
     end)
     r:SetScript("OnLeave",function() GameTooltip:Hide() end)
@@ -299,11 +345,6 @@ end
 openHistory=function(key)
     if not f or D.inCombat() then return end
     if not f:IsShown() then f:Show() end
-    if historyOverlay and historyOverlay.hasDraft() then
-        closePanels(historyOverlay);historyOverlay:Show()
-        historyOverlay.notice:SetText("Unsaved changes retained. Save or discard before selecting another player.")
-        return
-    end
     closePanels(historyOverlay)
     GameTooltip:Hide()
     if not historyOverlay then
@@ -311,7 +352,7 @@ openHistory=function(key)
         historyOverlay=overlay
         overlay:SetAllPoints(f);overlay:SetFrameLevel(f:GetFrameLevel()+40)
         overlay:EnableMouse(true);rect(overlay,{0,0,0,0.65})
-        local dialog=panel(overlay,24,46,1062,558,C.bg)
+        local dialog=panel(overlay,(W-1062)/2,46,1062,558,C.bg)
         dialog:SetFrameLevel(overlay:GetFrameLevel()+1);dialog:EnableMouse(true)
         font(dialog,16,6,460,32,22,"Player history")
         font(dialog,16,38,800,24,13,"Companions seen with you inside dungeons and raids. Ratings and comments are private.",C.muted)
@@ -324,7 +365,7 @@ openHistory=function(key)
         search:SetScript("OnEditFocusGained",function() placeholder:Hide() end)
         search:SetScript("OnEditFocusLost",function() placeholder:SetShown(search:GetText()=="") end)
         local order,offset="RECENT",0
-        local selectedKey,draftRating,confirmForget=nil,0,false
+        local selectedKey,loadingComment,confirmForget=nil,false,false
         local listRows,ratingButtons={},{}
         local listCount=font(left,10,47,590,19,12,"",C.muted)
         font(left,13,67,180,22,12,"PLAYER",C.muted)
@@ -372,18 +413,17 @@ openHistory=function(key)
         local function current()
             return selectedKey and D.historyEntry(selectedKey) or nil
         end
-        local function draftChanged()
+        local function updateEditor()
             local e=current()
-            return e and (draftRating~=D.historyRating(e) or comment:GetText()~=D.historyComment(e)) or false
-        end
-        overlay.hasDraft=draftChanged
-        local function updateDraft()
-            vote:SetText(draftRating==0 and "MY RATING · Unrated" or ("MY RATING · %d / 5"):format(draftRating))
-            for n,b in ipairs(ratingButtons) do b:Select(n<=draftRating) end
-            local bytes=#comment:GetText()
-            count:SetText(("%d / 500 bytes"):format(bytes))
-            color(count,bytes>500 and C.danger or C.muted)
-            hint:SetText(draftChanged() and "Unsaved changes" or "")
+            local rating=D.historyRating(e)
+            vote:SetText(rating==0 and "MY RATING · Unrated" or ("MY RATING · %d / 5"):format(rating))
+            for n,b in ipairs(ratingButtons) do
+                b:Select(n<=rating)
+                local tint=n<=rating and C.gold or C.muted
+                b.star:SetVertexColor(tint[1],tint[2],tint[3],n<=rating and 1 or 0.6)
+            end
+            count:SetText(("%d / 500 bytes"):format(#(comment:GetText() or "")))
+            hint:SetText(e and "Saved automatically" or "")
         end
         local function metadata()
             local e=current()
@@ -395,66 +435,90 @@ openHistory=function(key)
             visits:SetText(("%d visits · %s"):format(D.historyVisits(e),D.historyAge(e.lastSeen)))
         end
         local repaint
-        local function resetDraft()
-            local e=current()
+        local function resetForget()
             confirmForget=false
             if forgetBtn then forgetBtn:SetText("Forget") end
-            draftRating=D.historyRating(e)
-            comment:SetText(D.historyComment(e))
-            scroll:SetVerticalScroll(0)
-            updateDraft();metadata()
         end
-        local function selectPlayer(key,force)
-            if selectedKey~=key and not force and draftChanged() then
-                overlay.notice:SetText("Save or discard your changes before selecting another player.")
-                return false
-            end
+        local function loadEditor()
+            resetForget()
+            loadingComment=true
+            comment:SetText(D.historyComment(current()))
+            loadingComment=false
+            scroll:SetVerticalScroll(0)
+            updateEditor();metadata()
+        end
+        local function selectPlayer(key)
+            comment:ClearFocus()
             selectedKey=key
             overlay.notice:SetText("")
-            resetDraft()
+            loadEditor()
             if repaint then repaint() end
+        end
+        local function saveEdit(rating,text)
+            if not current() then return false end
+            resetForget()
+            if not D.historySet(selectedKey,rating,text) then
+                hint:SetText("Unable to save: player no longer available.")
+                return false
+            end
+            overlay.notice:SetText("")
+            updateEditor()
             return true
         end
         for n=1,5 do
             local value=n
-            ratingButtons[n]=button(details,14+(n-1)*53,155,47,32,tostring(n).." ★",function()
-                draftRating=value;updateDraft()
+            local b=button(details,14+(n-1)*53,155,47,32,tostring(n),function()
+                if saveEdit(value,comment:GetText() or "") and repaint then repaint() end
             end)
+            b.ratingValue=n
+            b.label:ClearAllPoints();b.label:SetPoint("TOPLEFT",b,"TOPLEFT",4,0);b.label:SetWidth(17)
+            b.star=b:CreateTexture(nil,"ARTWORK")
+            b.star:SetSize(16,16);b.star:SetPoint("CENTER",b,"CENTER",9,0)
+            b.star:SetTexture("Interface\\AddOns\\PuggedIn\\Media\\Star.tga")
+            ratingButtons[n]=b
         end
-        button(details,287,155,107,32,"Clear rating",function() draftRating=0;updateDraft() end)
+        button(details,287,155,107,32,"Clear rating",function()
+            if saveEdit(0,comment:GetText() or "") and repaint then repaint() end
+        end)
         comment:SetScript("OnTextChanged",function(self)
-            -- Allow the multiline child to grow inside the native scroll frame.
             local text=self:GetText() or ""
+            local bounded=D.historyLimitComment(text)
+            if bounded~=text then
+                local cursor=D.number(D.call(self.GetCursorPosition,self))
+                local previous=loadingComment
+                loadingComment=true
+                self:SetText(bounded)
+                if cursor then D.call(self.SetCursorPosition,self,math.min(cursor,#bounded)) end
+                loadingComment=previous
+                text=bounded
+            end
+            -- Allow the multiline child to grow inside the native scroll frame.
             local lines=0
             for lineText in (text.."\n"):gmatch("(.-)\n") do
                 lines=lines+math.max(1,math.ceil(#lineText/43))
             end
             self:SetHeight(math.max(116,lines*18+16))
-            updateDraft()
+            -- Programmatic loads when switching players must never overwrite
+            -- either record. Actual edits update SavedVariables immediately.
+            if not loadingComment and current() then
+                saveEdit(D.historyRating(current()),text)
+            else
+                updateEditor()
+            end
         end)
         comment:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
-        button(details,14,392,106,38,"Discard",function() resetDraft();overlay.notice:SetText("Changes discarded.") end)
-        forgetBtn=button(details,128,392,106,38,"Forget",function()
+        forgetBtn=button(details,242,392,152,38,"Forget",function()
             if not current() then return end
-            if draftChanged() then overlay.notice:SetText("Save or discard changes before forgetting this player.");return end
             if not confirmForget then
                 confirmForget=true;forgetBtn:SetText("Confirm forget")
                 overlay.notice:SetText("Click Confirm forget again to delete this player's saved history locally.")
                 return
             end
             if D.historyForget(selectedKey) then
-                selectedKey=nil;resetDraft();repaint()
+                selectedKey=nil;loadEditor();repaint()
                 overlay.notice:SetText("Player history removed.")
             end
         end)
-        button(details,242,392,152,38,"Save",function()
-            if not current() then return end
-            if #comment:GetText()>500 then overlay.notice:SetText("Shorten the comment to 500 bytes.");return end
-            if D.historySet(selectedKey,draftRating,comment:GetText()) then
-                resetDraft();repaint();overlay.notice:SetText("Private rating and comment saved.")
-                D.render()
-            end
-        end,true)
         for i=1,HISTORY_VISIBLE do
             local r=place(CreateFrame("Button",nil,left),left,10,91+(i-1)*35,590,34)
             r.bg=rect(r,i%2==0 and C.panel or C.raised)
@@ -463,7 +527,7 @@ openHistory=function(key)
             r.rating=font(r,195,0,66,34,13,"",C.gold,"CENTER")
             r.visits=font(r,274,0,52,34,13,"",C.ink,"CENTER")
             r.last=font(r,339,0,245,34,12,"",C.muted)
-            r:SetScript("OnClick",function(self) if self.item then selectPlayer(self.item.key,false) end end)
+            r:SetScript("OnClick",function(self) if self.item then selectPlayer(self.item.key) end end)
             r:SetScript("OnEnter",function(self)
                 if not self.item then return end
                 GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.item.entry.name,1,1,1)
@@ -511,10 +575,7 @@ openHistory=function(key)
         end)
         left:EnableMouseWheel(true)
         left:SetScript("OnMouseWheel",function(_,d) offset=offset+(d>0 and -3 or 3);repaint() end)
-        button(dialog,940,12,104,30,"Close",function()
-            if draftChanged() then overlay.notice:SetText("Save or discard your changes before closing the history.");return end
-            overlay:Hide()
-        end)
+        button(dialog,940,12,104,30,"Close",function() overlay:Hide() end)
         overlay:SetScript("OnHide",function()
             search:ClearFocus();comment:ClearFocus()
             confirmForget=false;forgetBtn:SetText("Forget")
@@ -526,7 +587,7 @@ openHistory=function(key)
             if k then
                 for i,item in ipairs(items) do if item.key==k then offset=math.max(0,i-1);break end end
             end
-            selectPlayer(k and D.historyEntry(k) and k or nil,true)
+            selectPlayer(k and D.historyEntry(k) and k or nil)
             repaint()
         end
         overlay.refresh=function()
@@ -546,7 +607,7 @@ local function openRaidPlan()
         raidPlanOverlay=overlay
         overlay:SetAllPoints(f);overlay:SetFrameLevel(f:GetFrameLevel()+40)
         overlay:EnableMouse(true);rect(overlay,{0,0,0,0.65})
-        local dialog=panel(overlay,305,147,500,340,C.bg)
+        local dialog=panel(overlay,(W-500)/2,147,500,340,C.bg)
         overlay.dialog=dialog;dialog:EnableMouse(true)
         dialog:SetFrameLevel(overlay:GetFrameLevel()+1)
         font(dialog,18,8,460,32,22,"Raid composition")
@@ -643,7 +704,7 @@ local function openRaidRoster()
         raidRosterOverlay=overlay
         overlay:SetAllPoints(f);overlay:SetFrameLevel(f:GetFrameLevel()+40)
         overlay:EnableMouse(true);rect(overlay,{0,0,0,0.65})
-        local dialog=panel(overlay,24,46,1062,558,C.bg)
+        local dialog=panel(overlay,(W-1062)/2,46,1062,558,C.bg)
         dialog:SetFrameLevel(overlay:GetFrameLevel()+1);dialog:EnableMouse(true)
         font(dialog,16,6,460,32,22,"Raid roster")
         overlay.summary=font(dialog,16,38,800,24,14,"",C.accent)
@@ -673,6 +734,7 @@ local function openRaidRoster()
                     GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
                     GameTooltip:SetText(self.member.name,1,1,1)
                     GameTooltip:AddLine(D.classLabel(self.member.class).." · "..D.roleLabel[self.member.role],0.8,0.85,0.9)
+                    ownRoleTip(self.member)
                     GameTooltip:AddLine("Click to change local recruitment role.",0.72,0.8,0.85)
                     D.scoreTooltip(self.member,GameTooltip);D.historyTooltip(self.member,GameTooltip);GameTooltip:Show()
                 end)
@@ -731,7 +793,7 @@ local function openWhisperSettings()
         whisperOverlay=overlay
         overlay:SetAllPoints(f);overlay:SetFrameLevel(f:GetFrameLevel()+40)
         overlay:EnableMouse(true);rect(overlay,{0,0,0,0.6})
-        local dialog=panel(overlay,265,100,580,420,C.bg)
+        local dialog=panel(overlay,(W-580)/2,100,580,420,C.bg)
         overlay.dialog=dialog
         dialog:SetFrameLevel(overlay:GetFrameLevel()+1);dialog:EnableMouse(true)
         font(dialog,18,8,500,30,22,"Invite whisper")
@@ -791,6 +853,77 @@ local function openWhisperSettings()
     dialog.refresh();whisperOverlay:Show()
 end
 D.openWhisperSettings=openWhisperSettings
+-- Keep the layout builders separate to stay within older Lua closure limits.
+local function buildRecruitPanel(parent)
+    local main=panel(parent,246,68,MAIN_WIDTH,524)
+    font(main,12,5,340,26,19,"Find players")
+    listCount=font(main,MAIN_WIDTH-254,5,242,26,13,"",C.muted,"RIGHT")
+    dungeonBtn=dropdownButton(main,12,37,MAIN_WIDTH-376,34,"",toggleMenu)
+    scanAutoBtn=button(main,MAIN_WIDTH-354,37,136,34,"Auto Scan: OFF",function()
+        D.toggleAutoScan();if stopScanInput then stopScanInput() end;D.render()
+    end)
+    scanAutoBtn:HookScript("OnEnter",function(self)
+        GameTooltip:SetOwner(self,"ANCHOR_TOP")
+        GameTooltip:SetText("Auto Scan",1,1,1)
+        GameTooltip:AddLine("After 15 seconds, refresh on the next real gameplay key or world click. Pauses in combat, when closed, or when editing another panel.",0.72,0.8,0.85,true)
+        GameTooltip:AddLine("Scan players always remains available.",0.72,0.8,0.85,true)
+        GameTooltip:Show()
+    end)
+    scanAutoBtn:HookScript("OnLeave",function() GameTooltip:Hide() end)
+    refreshBtn=button(main,MAIN_WIDTH-208,37,196,34,"Scan players",function() D.scan(false);if stopScanInput then stopScanInput() end;D.render() end,true)
+    local chips={{"ALL","All",63},{"NEEDED","Needed",80},{"TANK","Tank",70},{"HEALER","Healer",76},{"DAMAGER","DPS",64}}
+    local x=12
+    for _,v in ipairs(chips) do
+        local role=v[1]
+        if role=="TANK" or role=="HEALER" or role=="DAMAGER" then
+            filters[role]=roleButton(main,x,80,v[3],30,role,false,function() D.state.role=role;markDirty() end)
+        else
+            filters[role]=button(main,x,80,v[3],30,v[2],function() D.state.role=role;markDirty() end)
+        end
+        x=x+v[3]+5
+    end
+    classBtn=dropdownButton(main,405,80,MAIN_WIDTH-618,30,"Class: All",function() toggleClassMenu(main) end)
+    sortBtn=button(main,MAIN_WIDTH-200,80,188,30,"",switchSort)
+    font(main,12,117,43,27,12,"Min GS",C.muted)
+    edit(main,58,118,54,24,D.db.minGS,function(v) D.db.minGS=math.min(9999,v);markDirty() end)
+    font(main,129,117,51,27,12,"Min level",C.muted)
+    edit(main,184,118,44,24,D.db.minLevel,function(v) D.db.minLevel=math.min(60,v);markDirty() end)
+    unknownBtn=button(main,246,116,167,28,"",function() D.db.unknown=not D.db.unknown;markDirty() end)
+    font(main,431,117,65,27,12,"Find notes",C.muted)
+    local noteBox=textEdit(main,500,118,MAIN_WIDTH-722,24,function(v) D.state.noteFilter=D.note(v);markDirty() end)
+    noteBox:SetScript("OnEnter",function(self)
+        GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
+        GameTooltip:SetText("Search notes")
+        GameTooltip:AddLine("Only plain notes can be searched. Protected Group Finder notes are rendered by WoW and remain visible.",1,1,1,true)
+        GameTooltip:Show()
+    end)
+    noteBox:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    button(main,MAIN_WIDTH-217,118,24,24,"X",function() noteBox:SetText(""); D.state.noteFilter=""; markDirty() end)
+    scoreCount=font(main,MAIN_WIDTH-187,116,175,28,11,"",C.muted,"RIGHT")
+    line(main,10,151,MAIN_WIDTH-20)
+    local function heading(key,label,col,align)
+        local c=columns[key]
+        return font(main,5+c.x,153,c.w,20,11,label,col or C.muted,align)
+    end
+    heading("player","PLAYER")
+    heading("location","LOCATION")
+    heading("roles","ROLES")
+    heading("level","LVL",C.muted,"CENTER")
+    heading("score","GEARSCORE",C.muted,"RIGHT")
+    heading("ilvl","ILVL",C.muted,"CENTER")
+    heading("notes","GROUP FINDER NOTES",C.note)
+    local list=place(CreateFrame("Frame",nil,main),main,5,175,ROW_WIDTH,336)
+    list:EnableMouseWheel(true)
+    list:SetScript("OnMouseWheel",function(_,d)
+        D.state.offset=math.max(0,D.state.offset+(d>0 and -3 or 3));D.dirty=true
+    end)
+    for i=1,VISIBLE do
+        rows[i]=createRow(list,i)
+        rows[i]:EnableMouseWheel(true)
+        rows[i]:SetScript("OnMouseWheel",function(_,d) D.state.offset=math.max(0,D.state.offset+(d>0 and -3 or 3));D.dirty=true end)
+    end
+    empty=font(list,10,100,ROW_WIDTH-20,60,17,"Choose a dungeon and scan.",C.muted,"CENTER")
+end
 local function build()
     f=CreateFrame("Frame","PuggedInFrame",UIParent)
     f:SetSize(W,H);f:SetFrameStrata("DIALOG");f:SetClampedToScreen(true)
@@ -810,8 +943,8 @@ local function build()
         end)
     end
     historyBtn=button(head,538,12,98,32,"History",function() openHistory() end)
-    source=font(head,650,8,390,40,13,"",C.accent,"RIGHT")
-    button(head,1061,12,34,32,"X",function() f:Hide() end)
+    source=font(head,W-460,8,390,40,13,"",C.accent,"RIGHT")
+    button(head,W-49,12,34,32,"X",function() f:Hide() end)
     head:EnableMouse(true);head:RegisterForDrag("LeftButton")
     head:SetScript("OnDragStart",function() f:StartMoving() end)
     head:SetScript("OnDragStop",function()
@@ -850,72 +983,32 @@ local function build()
         D.queueScores(D.sortedCandidates(true));D.dirty=true
     end)
     whisperBtn=button(side,12,485,196,29,"",openWhisperSettings,false)
-    local main=panel(f,246,68,850,524)
-    font(main,12,5,340,26,19,"Find players")
-    listCount=font(main,596,5,242,26,13,"",C.muted,"RIGHT")
-    dungeonBtn=button(main,12,37,620,34,"",toggleMenu,false)
-    refreshBtn=button(main,642,37,196,34,"Scan players",D.scan,true)
-    local chips={{"ALL","All",63},{"NEEDED","Needed",80},{"TANK","Tank",70},{"HEALER","Healer",76},{"DAMAGER","DPS",64}}
-    local x=12
-    for _,v in ipairs(chips) do
-        local role=v[1]
-        if role=="TANK" or role=="HEALER" or role=="DAMAGER" then
-            filters[role]=roleButton(main,x,80,v[3],30,role,false,function() D.state.role=role;markDirty() end)
-        else
-            filters[role]=button(main,x,80,v[3],30,v[2],function() D.state.role=role;markDirty() end)
-        end
-        x=x+v[3]+5
-    end
-    classBtn=button(main,405,80,232,30,"Class: All  ▾",function() toggleClassMenu(main) end)
-    sortBtn=button(main,650,80,188,30,"",switchSort)
-    font(main,12,117,43,27,12,"Min GS",C.muted)
-    edit(main,58,118,54,24,D.db.minGS,function(v) D.db.minGS=math.min(9999,v);markDirty() end)
-    font(main,129,117,51,27,12,"Min level",C.muted)
-    edit(main,184,118,44,24,D.db.minLevel,function(v) D.db.minLevel=math.min(60,v);markDirty() end)
-    unknownBtn=button(main,246,116,167,28,"",function() D.db.unknown=not D.db.unknown;markDirty() end)
-    font(main,431,117,65,27,12,"Find notes",C.muted)
-    local noteBox=textEdit(main,500,118,128,24,function(v) D.state.noteFilter=D.note(v);markDirty() end)
-    noteBox:SetScript("OnEnter",function(self)
-        GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
-        GameTooltip:SetText("Search notes")
-        GameTooltip:AddLine("Only plain notes can be searched. Protected Group Finder notes are rendered by WoW and remain visible.",1,1,1,true)
-        GameTooltip:Show()
-    end)
-    noteBox:SetScript("OnLeave",function() GameTooltip:Hide() end)
-    button(main,633,118,24,24,"X",function() noteBox:SetText(""); D.state.noteFilter=""; markDirty() end)
-    scoreCount=font(main,663,116,175,28,11,"",C.muted,"RIGHT")
-    line(main,10,151,830)
-    font(main,18,153,180,20,11,"PLAYER",C.muted)
-    font(main,203,153,111,20,11,"ROLES",C.muted)
-    font(main,316,153,39,20,11,"LVL",C.muted,"CENTER")
-    font(main,360,153,70,20,11,"GEARSCORE",C.muted,"RIGHT")
-    font(main,438,153,46,20,11,"ILVL",C.muted,"CENTER")
-    font(main,496,153,242,20,11,"GROUP FINDER NOTES",C.note)
-    local list=place(CreateFrame("Frame",nil,main),main,5,175,840,336)
-    list:EnableMouseWheel(true)
-    list:SetScript("OnMouseWheel",function(_,d)
-        D.state.offset=math.max(0,D.state.offset+(d>0 and -3 or 3));D.dirty=true
-    end)
-    for i=1,VISIBLE do
-        rows[i]=createRow(list,i)
-        rows[i]:EnableMouseWheel(true)
-        rows[i]:SetScript("OnMouseWheel",function(_,d) D.state.offset=math.max(0,D.state.offset+(d>0 and -3 or 3));D.dirty=true end)
-    end
-    empty=font(list,10,100,820,60,17,"Choose a dungeon and scan.",C.muted,"CENTER")
-    line(f,14,601,1082)
-    status=font(f,16,607,985,31,13,"",C.muted)
-    font(f,1020,607,72,31,11,"v"..D.VERSION,C.muted,"RIGHT")
+    buildRecruitPanel(f)
+    line(f,14,601,W-28)
+    status=font(f,16,607,W-125,31,13,"",C.muted)
+    font(f,W-90,607,72,31,11,"v"..D.VERSION,C.muted,"RIGHT")
     f:SetScript("OnShow",function() D.indexScores();D.updateParty();D.dirty=true;D.render() end)
-    f:SetScript("OnHide",function() closePanels() end)
+    f:SetScript("OnHide",function() D.resetAutoScanTimer();if stopScanInput then stopScanInput() end;closePanels() end)
     f:Hide()
+end
+local function updateScanButton()
+    if not refreshBtn then return end
+    if D.db.autoScan then
+        local remaining=D.autoScanSeconds()
+        refreshBtn:SetText("Scan players ("..(remaining~=nil and tostring(remaining) or "paused")..")")
+    else
+        refreshBtn:SetText(D.searching() and "Searching…" or "Scan players")
+    end
 end
 function D.render()
     if not f or not f:IsShown() or D.inCombat() then return end
     D.dirty=false
     local list=D.sortedCandidates(false)
     D.state.offset=math.min(math.max(0,D.state.offset),math.max(0,#list-VISIBLE))
-    dungeonBtn:SetText(D.activityName().."  ▾")
-    refreshBtn:SetText(D.searching() and "Searching…" or "Scan players")
+    dungeonBtn:SetText(D.activityName())
+    updateScanButton()
+    scanAutoBtn:SetText(D.db.autoScan and "Auto Scan: ON" or "Auto Scan: OFF")
+    scanAutoBtn:Select(D.db.autoScan)
     listCount:SetText(("%d / %d candidates"):format(#list,#D.candidates))
     local stats=D.scoreStats
     scoreCount:SetText(("%d GS · %d pending · %d ?"):format(stats.known,stats.pending,stats.unknown))
@@ -933,7 +1026,7 @@ function D.render()
     for mode,b in pairs(modeButtons) do b:Select(D.mode()==mode) end
     historyBtn:Select(historyOverlay and historyOverlay:IsShown() or false)
     refreshHistory()
-    classBtn:SetText("Class: "..(D.state.class=="ALL" and "All" or D.classLabel(D.state.class)).."  ▾")
+    classBtn:SetText("Class: "..(D.state.class=="ALL" and "All" or D.classLabel(D.state.class)))
     groupTitle:SetText(raid and "Your raid" or "Your party")
     partyCount:SetText(("%d / %d"):format(D.groupCount or #D.members,D.groupSize()))
     raidPane:SetShown(raid)
@@ -965,7 +1058,16 @@ function D.render()
             card.name:SetText(m.name);color(card.name,classColor(m.class))
             local e=D.score(m)
             setRoleIcon(card.roleIcon,m.role)
-            card.role:SetText(m.role=="NONE" and "Set role" or e and ("GS "..math.floor(e.s)) or "")
+            if m.isSelf then
+                if m.role=="NONE" then
+                    card.role:SetText("Auto: set role")
+                else
+                    local label=m.roleSource=="manual" and "Manual" or "Auto"
+                    card.role:SetText(label..(e and (" · GS "..math.floor(e.s)) or (" · "..D.roleLabel[m.role])))
+                end
+            else
+                card.role:SetText(m.role=="NONE" and "Set role" or e and ("GS "..math.floor(e.s)) or "")
+            end
             color(card.role,ROLE_COLOR[m.role])
             card.bg:SetColorTexture(unpack(C.raised))
         elseif p then
@@ -983,7 +1085,9 @@ function D.render()
         if c then
             row.name:SetText(c.name);color(row.name,classColor(c.class))
             local played=D.historyEntry(c)
-            row.sub:SetText(played and D.historySummary(played) or (c.spec~="" and c.spec or c.area~="" and c.area or c.className))
+            row.sub:SetText(played and D.historySummary(played) or (c.spec~="" and c.spec or c.className))
+            row.location:SetText(c.area~="" and D.noteDisplay(c.area) or "—")
+            color(row.location,c.area~="" and C.ink or C.muted)
             color(row.sub,played and C.accent or C.muted)
             local role=D.fit(c)
             for _,r in ipairs(D.roles) do
@@ -1021,10 +1125,92 @@ function D.toggle()
     if not f then return end
     if f:IsShown() then f:Hide() else f:Show() end
 end
+-- Input-gated refresh. Only native hardware callbacks can invoke a scheduled
+-- search; OnUpdate only manages the countdown and whether a listener is needed.
+local scanKeyFrame,scanKeyActive,keyboardUnavailable
+local mouseHooked,mouseHookAttempted=false,false
+local function recruitmentActive()
+    if not f or not f:IsShown() or D.inCombat() then return false end
+    if D.call(f.IsVisible,f)==false then return false end
+    for _,panel in pairs({menu,classMenu,historyOverlay,raidPlanOverlay,raidRosterOverlay,whisperOverlay}) do
+        if panel:IsShown() then return false end
+    end
+    if LFGListFrame and D.call(LFGListFrame.IsVisible,LFGListFrame) then return false end
+    return true
+end
+local function typingInGame()
+    return not not (D.call(GetCurrentKeyBoardFocus) or D.call(ChatEdit_GetActiveWindow))
+end
+stopScanInput=function()
+    if scanKeyFrame and scanKeyActive then
+        -- Hide first so the frame cannot consume input if keyboard methods
+        -- become restricted during combat. Propagation always stays enabled.
+        scanKeyFrame:Hide()
+        if not D.inCombat() then pcall(scanKeyFrame.EnableKeyboard,scanKeyFrame,false) end
+        scanKeyActive=false
+    end
+end
+local function onScanHardwareInput()
+    if not recruitmentActive() or typingInGame() or not D.autoScanReady() then return end
+    -- Do not store, reinterpret or consume the pressed key / clicked button.
+    -- A genuine input event can attempt the usual native search exactly once.
+    local ok,err=pcall(D.autoScanFromInput)
+    stopScanInput()
+    if not ok then
+        D.db.autoScan=false;D.resetAutoScanTimer()
+        D.status("Auto Scan stopped: input-triggered search failed. Use Scan players.")
+        D.print("Auto Scan error: "..tostring(err))
+    end
+    updateScanButton()
+end
+local function syncScanInput(ready)
+    if not ready or typingInGame() then stopScanInput();return end
+    -- Hook world clicks once; this hook never consumes mouse events and its
+    -- callback is inert unless Auto Scan is enabled and eligible.
+    if not mouseHookAttempted then
+        mouseHookAttempted=true
+        if WorldFrame and type(WorldFrame.HookScript)=="function" then
+            mouseHooked=pcall(WorldFrame.HookScript,WorldFrame,"OnMouseDown",onScanHardwareInput)
+        end
+    end
+    local fallback=mouseHooked and "Auto Scan ready. Click in the world or use Scan players (keyboard unavailable)."
+        or "Auto Scan ready. Use Scan players (input listening unavailable)."
+    if keyboardUnavailable then
+        if D.state.status:find("Auto Scan ready.",1,true) and D.state.status~=fallback then D.status(fallback) end
+        return
+    end
+    local function noKeyboard()
+        keyboardUnavailable=true
+        scanKeyFrame:Hide()
+        D.status(fallback)
+    end
+    if scanKeyActive then return end
+    if not scanKeyFrame then
+        scanKeyFrame=CreateFrame("Frame",nil,UIParent)
+        scanKeyFrame:Hide()
+        scanKeyFrame:SetScript("OnKeyDown",onScanHardwareInput)
+    end
+    if type(scanKeyFrame.SetPropagateKeyboardInput)~="function" or type(scanKeyFrame.EnableKeyboard)~="function" then
+        noKeyboard();return
+    end
+    local ok=pcall(scanKeyFrame.SetPropagateKeyboardInput,scanKeyFrame,true)
+    local propagation=type(scanKeyFrame.GetPropagateKeyboardInput)=="function"
+        and D.call(scanKeyFrame.GetPropagateKeyboardInput,scanKeyFrame) or nil
+    if not ok or (type(scanKeyFrame.GetPropagateKeyboardInput)=="function" and propagation~=true and propagation~=1) then
+        noKeyboard();return
+    end
+    -- Only enable a keyboard listener after the client confirms that normal
+    -- gameplay key bindings will continue to receive their events.
+    if pcall(scanKeyFrame.EnableKeyboard,scanKeyFrame,true) then
+        scanKeyFrame:Show();scanKeyActive=true
+    else
+        noKeyboard()
+    end
+end
 local events=CreateFrame("Frame")
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","LFG_LIST_SEARCH_RESULTS_RECEIVED",
-    "LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_SEARCH_FAILED","CHAT_MSG_SYSTEM","CHAT_MSG_ADDON",
-    "ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN","PLAYER_REGEN_ENABLED"}) do
+    "LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_SEARCH_FAILED","LFG_LIST_ROLE_UPDATE","PLAYER_ROLES_ASSIGNED","CHAT_MSG_SYSTEM","CHAT_MSG_ADDON",
+    "ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED"}) do
     pcall(events.RegisterEvent,events,event)
 end
 events:SetScript("OnEvent",function(_,event,...)
@@ -1035,15 +1221,18 @@ events:SetScript("OnEvent",function(_,event,...)
         elseif not D.db then return
         elseif event=="PLAYER_ENTERING_WORLD" then D.buildMinimap();D.historyTick(true)
         elseif event=="GROUP_ROSTER_UPDATE" then D.updateParty();D.historyTick(true);D.dirty=true
+        elseif event=="LFG_LIST_ROLE_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" then D.updateParty();D.dirty=true
         elseif event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" then D.resultsReceived()
         elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" then D.resultChanged()
         elseif event=="LFG_LIST_SEARCH_FAILED" then D.searchFailed()
         elseif event=="CHAT_MSG_SYSTEM" then D.scoreSystemMessage(...)
         elseif event=="CHAT_MSG_ADDON" then D.scoreMessage(...)
+        elseif event=="PLAYER_REGEN_DISABLED" then
+            D.autoScanTick(false);stopScanInput();if f and f:IsShown() then updateScanButton() end
         elseif event=="PLAYER_REGEN_ENABLED" then D.buildMinimap();D.resultChanged();D.dirty=true
         else
             local addon,func=...
-            if addon==D.NAME then D.blockedAction(func) end
+            if addon==D.NAME then D.blockedAction(func);if not D.db.autoScan then stopScanInput() end end
         end
     end,...)
     if not ok then D.print("Event error: "..tostring(err)) end
@@ -1057,8 +1246,15 @@ events:SetScript("OnUpdate",function(_,dt)
     -- read-only instance/roster observations also run during combat.
     local ok,err=pcall(function()
         D.historyTick()
-        if not f or not f:IsShown() or D.inCombat() then return end
+        local active=f and f:IsShown() and not D.inCombat()
+        if not active then
+            D.autoScanTick(false);stopScanInput()
+            if f and f:IsShown() then updateScanButton() end
+            return
+        end
         D.recruitTick()
+        local ready=D.autoScanTick(recruitmentActive())
+        syncScanInput(ready)
         local shown,visible=D.sortedCandidates(false),{}
         local offset=math.min(math.max(0,D.state.offset),math.max(0,#shown-VISIBLE))
         for i=1,VISIBLE do if shown[offset+i] then visible[#visible+1]=shown[offset+i] end end

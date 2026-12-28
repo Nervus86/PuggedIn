@@ -24,7 +24,7 @@
 
 Building a dungeon group or raid should not mean switching between windows, hovering over every player to check their gear, or missing important Group Finder notes.
 
-**PuggedIn** brings player recruitment, party composition, GearScore, item level and listing notes together in a single, purpose-built dashboard. Find the right tank, healer or DPS for your next run, without losing sight of what the group actually needs. Switch between **Dungeons** and **Raids** in the header to recruit for five-player parties or larger groups.
+**PuggedIn** brings player recruitment, party composition, GearScore, item level, player location and listing notes together in a single, purpose-built dashboard. Find the right tank, healer or DPS for your next run, without losing sight of what the group actually needs. Switch between **Dungeons** and **Raids** in the header to recruit for five-player parties or larger groups.
 
 Designed for **WoW Forever**, with optional **GearScore Forever** integration. PuggedIn is a standalone addon, not a patch for another recruitment addon.
 
@@ -32,9 +32,12 @@ Designed for **WoW Forever**, with optional **GearScore Forever** integration. P
 
 | Feature | What it does |
 | --- | --- |
+| 🔄 Auto Scan | Optional Group Finder refresh on the next real gameplay key press or world click after each 15-second interval. Manual scanning stays available. |
 | ⚡ Automatic GearScore | Shows cached scores immediately and queues missing scores when search results arrive. No need to hover over each player. |
+| 📍 Player location | Dedicated zone column from the Group Finder, refreshed with search results. See whether players are already in the dungeon's area without hovering. |
 | 📝 Group Finder notes | Displays players' original listing notes directly in the results, with full-note tooltips and plain-text search. |
 | 🛡️ Native role icons | Uses World of Warcraft's familiar tank, healer and DPS icons for fast visual recognition. |
+| 🔄 Automatic own role | Reads your selected Group Finder role, with a manual override available on your own party or raid card. |
 | 👥 Party and raid composition | Tracks party or raid members, assigned roles, open slots and pending invitations. Plan raids for 10, 20 or 40 players with adjustable role targets. |
 | ⚔️ Raid roster | Inspect all eight raid subgroups, local role assignments, class counts and average cached GearScore with the number of known scores. |
 | 🎯 Smart recruitment | Recommends a candidate for an open role or lets you invite a specific player directly. |
@@ -75,7 +78,8 @@ Interface/
         ├── UI.lua
         └── Media/
             ├── Icon.tga
-            └── Icon.png
+            ├── Icon.png
+            └── Star.tga
 ```
 
 When updating, replace the addon files with the new release. Your saved settings are stored separately by WoW.
@@ -84,12 +88,18 @@ When updating, replace the addon files with the new release. Your saved settings
 
 1. **Open PuggedIn** from the minimap or with `/pgi`.
 2. Select **Dungeons** or **Raids**, then **choose an activity** using the searchable selector.
-3. **Check your composition** and set recruitment roles by clicking party cards or raid roster entries. In Raid mode, open **Composition** to adjust your targets.
-4. Click **Scan players** to load candidates from Group Finder.
-5. Compare available GearScores, item levels, roles and notes. Apply filters if needed.
+3. **Check your composition**. Your own role follows the Group Finder by default. Click your own card to cycle between Auto, Tank, Healer and DPS; click other party cards or raid roster entries to set their recruitment roles. In Raid mode, open **Composition** to adjust your targets.
+4. Click **Scan players** to load candidates from Group Finder, or enable **Auto Scan** to refresh on a real gameplay input after 15 seconds.
+5. Compare available GearScores, item levels, roles, player zones and notes. Apply filters if needed.
 6. Click **Invite** on a candidate or **Invite recommended** to fill an open role.
 
-Every scan and invitation is initiated by you. PuggedIn does not automatically invite players.
+**Auto Scan** is off by default and is saved across sessions. It starts a search immediately when enabled (or when the existing request/cooldown allows), then refreshes on the next real gameplay key press or world click after each 15-second interval while enabled. A timer alone never sends a search. It uses your selected activity and preserves the current filters. The **Scan players** button shows the remaining seconds until the next scan, reaching zero and waiting for a real input, then restarting after the search. Manual scans reset the timer. Automatic scans pause while the dashboard is closed, in combat, while editing another panel, or when the native Group Finder is visible. While chat or an edit box has focus, input-triggered searches wait. Keyboard input is enabled only with verified propagation, so normal bindings are not consumed; manual scanning remains available if the client cannot support it. Temporary search failures, throttling or timeouts re-arm after 15 seconds without switching Auto Scan off. Only an explicit client block or an unavailable/erroring search API or activity disables it; use **Scan players** or re-enable Auto Scan when the client allows it.
+
+Invitations remain manual. PuggedIn does not automatically invite or whisper to players.
+
+## Your own role
+
+PuggedIn reads the Forever Group Finder role selection through the native role API. A single chosen role is used automatically, without modifying the original game setting. If multiple or no roles are selected, the current assigned group role is used when available; otherwise choose a local role. Click your own party or raid card to cycle Auto → Tank → Healer → DPS → Auto. A manual selection is saved per character until you return to Auto. Existing role assignments for other group members are unaffected.
 
 ## Raid recruitment
 
@@ -109,7 +119,7 @@ The raid search still recruits solo candidates, not existing groups. If the clie
 Good groups are worth remembering. The **History** tab collects characters observed with you in a dungeon or raid instance — even while the PuggedIn window is closed.
 
 - See character names, class, number of observed visits together, last instance and recency.
-- Choose a personal rating from **1 to 5**, or leave the player unrated. Write or edit a private comment (up to 500 bytes).
+- Choose a personal rating from **1 to 5**, or leave the player unrated. Write or edit a private comment (up to 500 bytes). Ratings save on click and comments save while you type; there is no Save button.
 - Search by name, class, instance or comment, and sort by last played, personal rating, visit count or name.
 - Recognize previously encountered players in recruitment results: their rating and visit count appear below their name. Hover over the row to read your comment, or right-click to open the editor.
 - Right-click a known party or raid member to edit their history. Use **Forget** and its confirmation to delete a record; it will not be recreated during the same visit.
@@ -134,6 +144,10 @@ Hovering over a row shows the score source, age, available item level and delive
 **Important:** remote GearScore is not available for every player. The other player must have a compatible GearScore Forever addon with sharing enabled, and the server must deliver the addon message. PuggedIn cannot inspect arbitrary remote players or bypass these restrictions.
 
 Requests are rate-limited (one every two seconds, no more than 24 per minute, with a normal ten-minute per-character cooldown). They pause when the window is hidden, in combat or when the search results expire. Use the Auto GearScore toggle to disable automatic queries.
+
+## Player location
+
+The **LOCATION** column shows each candidate's reported zone (for example, Eastern Plaguelands or Orgrimmar). It updates with manual or automatic Group Finder scans and result-update events. A missing location is shown as an em dash. The zone comes from the game client; it is not a GPS position, exact distance or proof that a player is inside the dungeon. Full location text is available in the candidate tooltip.
 
 ## Group Finder notes matter
 
@@ -200,7 +214,7 @@ Yes. Recruitment, party management, notes, role filters and the minimap launcher
 No automatic invitations are sent. A recruitment whisper can accompany a manually initiated invitation if the option is enabled. Automatic GearScore requests are separate, rate-limited addon messages.
 
 **Does it replace the entire Group Finder?**  
-Not yet. PuggedIn focuses on finding solo candidates for dungeon and raid groups. Creating or managing your own Group Finder listing, recruiting existing groups, raid lockout verification, subgroup reassignment and loot management are not implemented. Run a fresh scan when needed.
+Not yet. PuggedIn focuses on finding solo candidates for dungeon and raid groups. Creating or managing your own Group Finder listing, recruiting existing groups, raid lockout verification, subgroup reassignment and loot management are not implemented. Refresh manually or use Auto Scan when supported by the client.
 
 **Does it work with retail WoW, Classic or other servers?**  
 PuggedIn targets WoW Forever. Compatibility with other clients or servers has not been established.

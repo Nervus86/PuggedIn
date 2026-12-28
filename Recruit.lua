@@ -1,5 +1,10 @@
 local _,D=...
 local lastScan=-1000
+local AUTO_SCAN_INTERVAL=15
+local MIN_SCAN_INTERVAL=8
+local nextAutoAt
+local autoReadyAnnounced=false
+local searchIsAuto=false
 local lastInvite=-1000
 local canRead=false
 local resultsAt
@@ -83,7 +88,7 @@ function D.activityName()
 end
 local function resetSearch()
     D.candidates={}; D.clearQueries(); canRead=false; resultsAt=nil; waiting=false; needRead=false
-    D.state.offset=0;activityList={};searchCategory=nil
+    D.state.offset=0;activityList={};searchCategory=nil;nextAutoAt=nil;autoReadyAnnounced=false;searchIsAuto=false
 end
 function D.setMode(mode)
     if D.inCombat() or (mode~="DUNGEON" and mode~="RAID") or D.mode()==mode then return false end
@@ -169,7 +174,7 @@ local function read(id)
     end
     addTarget(name);addTarget(leaderName);addTarget(D.normalName(name))
     local c={id=id,name=name,key=key,targets=targets,level=D.number(p.level),class=D.safe(p.classFilename),
-        className=D.clean(p.className),spec=D.clean(p.specName),area=D.clean(p.areaName),
+        className=D.clean(p.className),spec=D.clean(p.specName),area=D.note(p.areaName),
         roles=roles(D.safe(p.lfgRoles),D.safe(p.assignedRole)),age=D.number(info.age,0),comment=D.note(info.comment)}
     if not (c.roles.TANK or c.roles.HEALER or c.roles.DAMAGER) and C_LFGList.GetSearchResultMemberInfo then
         local role,class,className,spec=D.call(C_LFGList.GetSearchResultMemberInfo,id,1)
@@ -213,27 +218,121 @@ local function languages()
     end
     return t
 end
-function D.scan()
+-- Automatic searches use exactly the same activity, API and safety checks
+-- as manual scans. Never bypass a protected/blocked client action.
+local function disableAutoScan(message)
+    D.db.autoScan=false;D.resetAutoScanTimer()
+    D.status("Auto Scan disabled: "..message.." Use Scan players.")
+end
+function D.resetAutoScanTimer()
+    nextAutoAt=nil;autoReadyAnnounced=false
+end
+-- Read the scheduler's actual deadline instead of maintaining a second timer.
+function D.autoScanSeconds()
+    if not D.db.autoScan or not nextAutoAt or D.inCombat() then return nil end
+    return math.max(0,math.ceil(nextAutoAt-GetTime()))
+end
+local function retryAutoScan(message)
+    -- Ordinary failed / throttled searches are recoverable. Keep Auto Scan
+    -- enabled, but wait a full interval after failure before trying again.
+    nextAutoAt=GetTime()+AUTO_SCAN_INTERVAL
+    autoReadyAnnounced=false
+    D.status("Auto Scan: "..message.." Retrying in "..AUTO_SCAN_INTERVAL.."s.")
+end
+function D.toggleAutoScan()
+    if D.db.autoScan then
+        D.db.autoScan=false;D.resetAutoScanTimer()
+        D.status("Auto Scan disabled. Click Scan players to refresh.")
+        return
+    end
+    D.db.autoScan=true;D.resetAutoScanTimer()
+    if D.inCombat() then D.status("Auto Scan enabled. Waiting for combat to end.");return end
+    local now=GetTime()
+    if waiting then
+        -- An existing request is already the first scan. Never overlap it.
+        nextAutoAt=math.max(now,lastScan+AUTO_SCAN_INTERVAL)
+        D.status("Auto Scan enabled. Waiting for the current search.")
+        return
+    end
+    -- Begin on the actual button click, not fifteen seconds later. If the
+    -- ordinary manual cooldown still applies, start at its earliest expiry.
+    nextAutoAt=math.max(now,lastScan+MIN_SCAN_INTERVAL)
+    if now>=nextAutoAt then D.scan(false)
+    else D.status("Auto Scan enabled. Waiting for the search cooldown.") end
+end
+function D.scan(automatic)
+    automatic=automatic==true
+    if automatic and not D.db.autoScan then return end
+    local function unavailable(message)
+        if D.db.autoScan then disableAutoScan(message) else D.status(message) end
+    end
     if D.inCombat() then D.status("Scan after combat."); return end
     if waiting then return end
     local now=GetTime()
-    if now-lastScan<8 then D.status("Next scan in "..math.ceil(8-(now-lastScan)).."s."); return end
-    if not C_LFGList or type(C_LFGList.Search)~="function" then D.status("Group Finder API unavailable."); return end
+    if now<lastScan+MIN_SCAN_INTERVAL then D.status("Next scan in "..math.ceil(lastScan+MIN_SCAN_INTERVAL-now).."s."); return end
+    if not C_LFGList or type(C_LFGList.Search)~="function" then unavailable("Group Finder API unavailable."); return end
     local category=D.categoryID()
     local activities=D.activities()
-    if not category or #activities<=1 then D.status("No "..(D.mode()=="RAID" and "raid" or "dungeon").." activities exposed by Group Finder.");return end
+    if not category or #activities<=1 then unavailable("No "..(D.mode()=="RAID" and "raid" or "dungeon").." activities exposed by Group Finder.");return end
     if D.char.activity~=0 then
         local found=false
         for _,a in ipairs(activities) do if a.id==D.char.activity then found=true;break end end
-        if not found then D.status("Selected activity is unavailable. Choose another activity.");return end
+        if not found then unavailable("Selected activity is unavailable. Choose another activity.");return end
     end
     local only=D.char.activity~=0 and {D.char.activity} or nil
     waiting=true; canRead=false; needRead=false; searchAt=now;searchCategory=category; lastScan=now; blocked=false
+    searchIsAuto=automatic
+    if D.db.autoScan then
+        nextAutoAt=now+AUTO_SCAN_INTERVAL
+        autoReadyAnnounced=false
+    end
     D.clearQueries(); D.status("Searching Group Finder…")
     action="search"
     local ok,res=pcall(C_LFGList.Search,category,0,0,languages(),false,nil,only)
     action=nil
-    if not ok or res==false or blocked then waiting=false; D.status("Search refused. Try again with the game’s Group Finder closed.") end
+    if blocked then
+        -- The event handler may already have disabled Auto Scan. Never
+        -- retry a protected action or replace its diagnostic with a throttle.
+        waiting=false;canRead=false;searchIsAuto=false
+        if D.db.autoScan then disableAutoScan("Search blocked by the client.") end
+        return
+    end
+    if not ok then
+        waiting=false;canRead=false;searchIsAuto=false
+        unavailable("Search API could not be called. Try manually with the game’s Group Finder closed.")
+        return
+    end
+    if res==false then
+        waiting=false;canRead=false;searchIsAuto=false
+        if D.db.autoScan then retryAutoScan("Search refused or throttled.")
+        else D.status("Search refused. Try again in a few seconds.") end
+    end
+end
+function D.autoScanReady()
+    if not D.db.autoScan or not nextAutoAt or waiting or D.inCombat() then return false end
+    local now=GetTime()
+    return now>=nextAutoAt and now>=lastScan+MIN_SCAN_INTERVAL
+end
+function D.autoScanTick(active)
+    if not D.db.autoScan or not active or D.inCombat() then
+        D.resetAutoScanTimer();return false
+    end
+    local now=GetTime()
+    if not nextAutoAt then nextAutoAt=math.max(now,lastScan+AUTO_SCAN_INTERVAL) end
+    if now>=nextAutoAt and now<lastScan+MIN_SCAN_INTERVAL then nextAutoAt=lastScan+MIN_SCAN_INTERVAL end
+    local ready=D.autoScanReady()
+    -- A timer may make a search eligible, but must never invoke the search.
+    -- The next real keyboard or world-click callback can start the request.
+    if ready and not autoReadyAnnounced then
+        autoReadyAnnounced=true
+        D.status("Auto Scan ready. Press a gameplay key, click in the world, or use Scan players.")
+    end
+    return ready
+end
+function D.autoScanFromInput()
+    if not D.autoScanReady() then return false end
+    D.scan(true)
+    return true
 end
 function D.resultsReceived()
     if not waiting then
@@ -243,19 +342,28 @@ function D.resultsReceived()
         end
         return
     end
-    waiting=false; canRead=true; resultsAt=GetTime(); D.state.offset=0
+    waiting=false; canRead=true; resultsAt=GetTime()
+    if not searchIsAuto then D.state.offset=0 end
+    searchIsAuto=false
     if D.inCombat() then needRead=true else D.readResults() end
 end
 function D.resultChanged() if canRead and not waiting then needRead=true end end
 function D.searchFailed()
-    if waiting then waiting=false;canRead=false;D.status("Search failed or was throttled. Try again in a few seconds.") end
+    if waiting then
+        waiting=false;canRead=false;searchIsAuto=false
+        if D.db.autoScan then retryAutoScan("Search failed, timed out or was throttled.")
+        else D.status("Search failed or was throttled. Try again in a few seconds.") end
+    end
 end
 function D.activeResults() return canRead and not waiting and resultsAt and GetTime()-resultsAt<180 and not D.inCombat() end
 function D.searching() return waiting end
 function D.lastResultAge() return resultsAt and math.floor(GetTime()-resultsAt) end
 function D.blockedAction(fn)
     blocked=true
-    if action=="search" or tostring(fn):find("Search") then waiting=false;canRead=false end
+    if action=="search" or tostring(fn):find("Search") then
+        waiting=false;canRead=false;searchIsAuto=false
+        if D.db.autoScan then disableAutoScan("Search blocked by the client.");return end
+    end
     if action=="convert" or tostring(fn):find("ConvertToRaid") then
         D.status("Raid conversion blocked by the client.");return
     end
@@ -264,8 +372,40 @@ function D.blockedAction(fn)
     elseif tostring(fn):find("SendAddonMessage") then D.stopQueries() end
     D.status("The client blocked an action. Try manually after combat.")
 end
+-- Read the roles selected in the Forever Group Finder, not the roles
+-- a player's class is capable of filling. Never alter the native selection.
+local function finderSelection(value,source)
+    if type(value)~="table" then return nil,nil end
+    local tank,healer,dps=D.safe(value.tank),D.safe(value.healer),D.safe(value.dps)
+    if type(tank)~="boolean" or type(healer)~="boolean" or type(dps)~="boolean" then return nil,nil end
+    local n=(tank and 1 or 0)+(healer and 1 or 0)+(dps and 1 or 0)
+    if n==1 then return tank and "TANK" or healer and "HEALER" or "DAMAGER",source end
+    if n>1 then return nil,"multiple" end
+    return nil,"none"
+end
+function D.selectedFinderRole()
+    local api=C_LFGListRoles
+    local role,source=finderSelection(D.call(api and api.GetRoles),"finder")
+    if source then return role,source end
+    role,source=finderSelection(D.call(api and api.GetSavedRoles),"savedFinder")
+    if source then return role,source end
+    -- Older clients may expose the premade finder role selection here.
+    role,source=finderSelection(D.call(C_LFGList and C_LFGList.GetRoles),"finder")
+    if source then return role,source end
+    return nil,"unavailable"
+end
+local function ownRole(unit)
+    local manual=D.char.myRole
+    if manual=="TANK" or manual=="HEALER" or manual=="DAMAGER" then return manual,"manual" end
+    local role,source=D.selectedFinderRole()
+    if role then return role,source end
+    local assigned=D.call(UnitGroupRolesAssigned,unit)
+    if assigned~="NONE" and D.roleLabel[assigned] then return assigned,"group" end
+    return "NONE",source
+end
 function D.updateParty()
     local members,names={},{}
+    local selfKey=D.key(D.unitName("player"))
     local inRaid=D.call(IsInRaid)==true
     local reported=D.number(D.call(GetNumGroupMembers),0)
     local function add(unit,subgroup,raidName,raidClass)
@@ -274,15 +414,20 @@ function D.updateParty()
         if not key or names[key] then return end
         local _,class=D.call(UnitClass,unit)
         class=class or raidClass
-        local assigned=D.char.roles[key] or D.call(UnitGroupRolesAssigned,unit)
-        local role=D.roleLabel[assigned] and assigned or "NONE"
-        -- Keep a newly accepted invite's planned role when the game has no
-        -- role assigned; never override an explicitly chosen or native role.
-        local p=D.pending[key]
-        if role=="NONE" and not D.char.roles[key] and p and p.role~="NONE" and D.roleLabel[p.role] then
-            role=p.role;D.char.roles[key]=role
+        local isSelf=unit=="player" or key==selfKey or D.call(UnitIsUnit,unit,"player")==true
+        local role,roleSource
+        if isSelf then
+            role,roleSource=ownRole(unit)
+        else
+            local assigned=D.char.roles[key] or D.call(UnitGroupRolesAssigned,unit)
+            role=D.roleLabel[assigned] and assigned or "NONE"
+            -- Keep accepted invite roles without overriding a chosen or native role.
+            local p=D.pending[key]
+            if role=="NONE" and not D.char.roles[key] and p and p.role~="NONE" and D.roleLabel[p.role] then
+                role=p.role;D.char.roles[key]=role
+            end
         end
-        members[#members+1]={name=name,key=key,class=class,unit=unit,role=role,subgroup=subgroup}
+        members[#members+1]={name=name,key=key,class=class,unit=unit,role=role,subgroup=subgroup,isSelf=isSelf,roleSource=roleSource}
         names[key]=true
     end
     if inRaid then
@@ -347,8 +492,13 @@ function D.fit(c)
 end
 function D.cycleRole(member)
     if not member or D.inCombat() then return end
-    local order={NONE="TANK",TANK="HEALER",HEALER="DAMAGER",DAMAGER="NONE"}
-    D.char.roles[member.key]=order[member.role] or "NONE"
+    if member.isSelf then
+        local order={AUTO="TANK",TANK="HEALER",HEALER="DAMAGER",DAMAGER="AUTO"}
+        D.char.myRole=order[D.char.myRole] or "AUTO"
+    else
+        local order={NONE="TANK",TANK="HEALER",HEALER="DAMAGER",DAMAGER="NONE"}
+        D.char.roles[member.key]=order[member.role] or "NONE"
+    end
     D.updateParty(); D.dirty=true
 end
 function D.sortedCandidates(all)
@@ -440,6 +590,14 @@ function D.printRecruitDebug()
     local activities=D.activities()
     D.updateParty()
     D.print(("Mode: %s | category: %s | activities: %d | selected: %s"):format(D.mode(),tostring(cat or "unavailable"),math.max(0,#activities-1),D.activityName()))
+    local role,roleSource=D.selectedFinderRole()
+    local selected,selectedSource=ownRole("player")
+    D.print(("My role: %s (%s) | Group Finder: %s (%s) | setting: %s"):format(
+        tostring(selected),tostring(selectedSource),tostring(role or "NONE"),tostring(roleSource),tostring(D.char.myRole)))
+    local remaining=D.autoScanSeconds()
+    D.print(("Auto Scan: %s | next: %s | search: %s | status: %s"):format(
+        D.db.autoScan and "ON" or "OFF",remaining~=nil and (remaining.."s") or "paused/off",
+        waiting and "waiting" or D.autoScanReady() and "awaiting player input" or "idle",D.state.status))
     D.print(("Roster: %d/%d | %d pending | %d unassigned | %s"):format(D.groupCount,D.groupSize(),D.pendingCount,D.unassigned,D.inRaid and "raid" or "party/solo"))
     local ids=D.call(C_LFGList and C_LFGList.GetAvailableCategories)
     if type(ids)=="table" then
