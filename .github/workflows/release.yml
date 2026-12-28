@@ -1,0 +1,50 @@
+name: Publish PuggedIn release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.0'
+      - '[0-9]+.[0-9]+.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Validate versions and package addon
+        shell: python
+        run: |
+          import os
+          import re
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          version = tag.removeprefix("v")
+          toc = Path("PuggedIn.toc").read_text(encoding="utf-8-sig")
+          core = Path("Core.lua").read_text(encoding="utf-8-sig")
+          if (re.findall(r"^## Version: (\S+)$", toc, re.M) != [version] or
+              re.findall(r'^D\.NAME, D\.VERSION = addon, "([^"]+)"$', core, re.M) != [version]):
+              raise SystemExit(f"Tag {tag}, PuggedIn.toc and Core.lua must agree")
+
+          modules = [line.strip() for line in toc.splitlines() if line.strip().endswith(".lua")]
+          if not modules or any(not re.fullmatch(r"[\w-]+\.lua", name) for name in modules):
+              raise SystemExit("Expected root-level Lua modules in PuggedIn.toc")
+          files = ["PuggedIn.toc", *modules, "Media/Icon.tga", "Media/Star.tga", "LICENSE"]
+          with ZipFile(f"PuggedIn-{tag}.zip", "w", ZIP_DEFLATED) as archive:
+              for name in files:
+                  archive.write(name, f"PuggedIn/{name}")
+
+      - name: Publish GitHub Release with installable ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "PuggedIn-$GITHUB_REF_NAME.zip" \
+            --verify-tag --title "PuggedIn $GITHUB_REF_NAME" --generate-notes
