@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: PuggedIn
 ## Notes: Modern dungeon and raid recruitment dashboard for WoW Forever.
-## Version: 0.8.0
+## Version: 0.9.0
 ## OptionalDeps: Gearscore_Forever
 ## SavedVariables: PuggedInDB
 ## SavedVariablesPerCharacter: PuggedInCharDB
@@ -10,6 +10,8 @@
 ## Category: Dungeons & Raids
 
 Core.lua
+Profile.lua
+Peers.lua
 Scores.lua
 Whisper.lua
 Recruit.lua

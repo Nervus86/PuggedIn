@@ -59,7 +59,7 @@ Designed for **WoW Forever**, with optional **GearScore Forever** integration. P
 1. Download the PuggedIn release ZIP.
 2. Close the game.
 3. Extract the `PuggedIn` folder into your game's `Interface/AddOns/` directory.
-4. Launch the game and enable **PuggedIn** from the AddOns menu. Enable **GearScore Forever** too if you want gear information.
+4. Launch the game and enable **PuggedIn** from the AddOns menu. Enable **GearScore Forever** for additional score coverage.
 5. Click the blue **Pi** icon on the minimap or enter `/pgi` in chat.
 
 The installation should look like this:
@@ -141,9 +141,17 @@ PuggedIn checks GearScore Forever's existing cache as soon as candidates appear.
 
 Hovering over a row shows the score source, age, available item level and delivery status. Hovering never triggers a request.
 
-**Important:** remote GearScore is not available for every player. The other player must have a compatible GearScore Forever addon with sharing enabled, and the server must deliver the addon message. PuggedIn cannot inspect arbitrary remote players or bypass these restrictions.
+If GearScore Forever is unavailable or sharing there is disabled, PuggedIn queries compatible PuggedIn users directly. Otherwise it tries PuggedIn after 15 seconds without a cache update. Both requests use the same queue. A fresh GearScore Forever record takes priority. PuggedIn keeps peer scores in memory for up to one hour. Scores are self-reported and may be unavailable.
 
-Requests are rate-limited (one every two seconds, no more than 24 per minute, with a normal ten-minute per-character cooldown). They pause when the window is hidden, in combat or when the search results expire. Use the Auto GearScore toggle to disable automatic queries.
+Requests are rate-limited (one every two seconds, no more than 24 per minute, with a normal ten-minute per-character cooldown after the last attempt). They pause when the window is hidden, in combat or when the search results expire. Turn off **Auto GS** to stop outgoing queries.
+
+### Profile sharing and updates
+
+**Share** defaults to **ON**. PuggedIn answers direct requests with your class, locally calculated GearScore, average equipped item level, role and dominant talent tree, even when the dashboard is closed. Use `/pgi share off` to disable profile sharing across your account. Your choice persists across reloads.
+
+Check your own values with `/pgi profile`. A tie or unreadable talent layout yields an unknown specialization. Shared roles and specs appear in score tooltips and do not change invite decisions. History, ratings and notes stay private.
+
+Direct PuggedIn requests and replies carry the public addon version even when profile sharing is off. There is no separate broadcast. Development versions are omitted. An update notice requires at least two distinct characters in the same session within 24 hours and at least one third of newer-version reporters using that version or higher. Notices wait until combat ends and appear once per session, at most once per day per account for the same version. They reflect versions seen in game. Check CurseForge or Wago for availability.
 
 ## Player location
 
@@ -201,6 +209,9 @@ The icon's position and visibility are saved between sessions.
 | `/pgi history` | Open your private player history |
 | `/pgi debug` or `/pgi status` | Print GearScore, Group Finder category and roster diagnostics |
 | `/pgi retry` | Resume a paused GearScore queue without bypassing cooldowns |
+| `/pgi profile` | Preview your profile, sharing settings and protocol status |
+| `/pgi share on` / `off` | Enable or disable PuggedIn profile replies |
+| `/pgi updates on` / `off` | Enable or silence update notices |
 
 ## FAQ
 

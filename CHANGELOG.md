@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.9.0 — Native GearScore & Profile Sharing
+
+- PuggedIn now calculates your GearScore and average equipped item level without GearScore Forever. Use `/pgi profile` to check your score, role, main talent tree and sharing settings.
+- **Share is on by default.** PuggedIn can answer direct addon requests with your class, GearScore, item level, role and main talent tree even when the dashboard is closed. Use `/pgi share off` to opt out across your account. Existing preferences are preserved. History, ratings and notes stay private.
+- Auto GS checks the GearScore Forever cache first. If a request produces no cache update within 15 seconds, it tries PuggedIn through the same rate-limited queue. When GearScore Forever requests are unavailable, it queries PuggedIn directly.
+- Score tooltips identify self-reported PuggedIn profiles. Shared scores expire after one hour. Use `/pgi debug` to check request and reply counts.
+- PuggedIn exchanges public version numbers independently of profile sharing. Update notices require reports from at least two distinct characters, ignore development versions and wait until combat ends. Use `/pgi updates off` to silence them.
+
+## 0.8.0 — Candidate Actions and Multi-Role History
+
+- Released the candidate menu, temporary exclusions and multi-role history from the 0.7.6 development build.
+- Added an installable ZIP to GitHub Releases with the addon files under a single `PuggedIn/` folder.
+
+## 0.7.6 — Candidate Menu and Dashboard Fix
+
+- Right-click a candidate to open a native whisper, exclude them from the list or view their history when available. Opening a whisper leaves the message for you to write and send.
+- Excluded players stay out of subsequent scans, invite recommendations and new GearScore requests until restored or the session ends. Use **Excluded** to restore one player or everyone.
+- History now displays every observed role for a player. Changing roles during the same visit does not increase the visit count.
+- Fixed a dashboard crash when opening from the minimap. Incomplete updates now report the missing function and module once.
+
+## 0.7.5 — Local Development Build
+
+- Combined the changes documented in 0.7.1 through 0.7.4 for local testing, including Auto Scan, player locations, role detection and the updated history editor.
+
 ## 0.7.4 — Auto Scan Countdown
 
 - Player history uses font-independent star textures, saves ratings with a single click, and automatically saves comments while typing. The deletion confirmation remains.

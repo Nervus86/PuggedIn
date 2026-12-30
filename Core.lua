@@ -1,5 +1,5 @@
 local addon, D = ...
-D.NAME, D.VERSION = addon, "0.8.0"
+D.NAME, D.VERSION = addon, "0.9.0"
 D.ICON_PATH="Interface\\AddOns\\PuggedIn\\Media\\Icon.tga"
 D.roles = {"TANK", "HEALER", "DAMAGER"}
 D.roleLabel = {TANK="Tank", HEALER="Healer", DAMAGER="DPS", NONE="Unassigned"}
@@ -100,6 +100,7 @@ function D.initDB()
     if type(D.db.minimapVisible)~="boolean" then D.db.minimapVisible=true end
     D.db.minimapAngle=D.number(D.db.minimapAngle,225)%360
     if type(D.db.autoScores)~="boolean" then D.db.autoScores=true end
+    if D.db.shareProfile==nil then D.db.shareProfile=true end
     if type(D.db.autoScan)~="boolean" then D.db.autoScan=false end
     if type(D.db.unknown)~="boolean" then D.db.unknown=true end
     if type(D.db.minGS)~="number" then D.db.minGS=0 end

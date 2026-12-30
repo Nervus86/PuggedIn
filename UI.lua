@@ -171,6 +171,10 @@ end
 local f,menu,whisperOverlay,raidPlanOverlay,raidRosterOverlay,classMenu,historyOverlay
 local stopScanInput
 local requiredFunctions={
+    {"Profile.lua","playerProfile"},
+    {"Peers.lua","initPeers","peerTick","peerCommand","peerMessage"},
+    {"Scores.lua","awaitingPeer","receivePeer","peerRepliesAllowed"},
+    {"Recruit.lua","ownRole"},
     {"Recruit.lua","availableCandidates","excludedList","excludeCandidate","restoreExcluded","isExcluded"},
     {"Whisper.lua","openFreeWhisper"},
     {"History.lua","historyRoleKeys","historyRoleText"}
@@ -1142,10 +1146,22 @@ local function build()
     line(side,12,369,196)
     font(side,12,376,196,21,12,"RECRUITMENT",C.muted)
     bestBtn=button(side,12,402,196,39,"Invite recommended",D.inviteBest,true)
-    autoBtn=button(side,12,449,196,30,"",function()
+    autoBtn=button(side,12,449,112,30,"",function()
         D.db.autoScores=not D.db.autoScores
         D.queueScores(D.sortedCandidates(true));D.dirty=true
     end)
+    autoBtn.share=button(side,128,449,80,30,"",function()
+        D.peerCommand(D.db.shareProfile and "share off" or "share on")
+        D.dirty=true
+    end)
+    autoBtn.share:SetScript("OnEnter",function(self)
+        GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+        GameTooltip:SetText("Share profile with PuggedIn")
+        GameTooltip:AddLine("Reply to direct requests with your class, GearScore, item level, role and main talent tree.",1,1,1,true)
+        GameTooltip:AddLine("Your public addon version is exchanged separately.",0.7,0.8,0.8,true)
+        GameTooltip:Show()
+    end)
+    autoBtn.share:SetScript("OnLeave",function() GameTooltip:Hide() end)
     whisperBtn=button(side,12,485,196,29,"",openWhisperSettings,false)
     buildRecruitPanel(f)
     line(f,14,601,W-28)
@@ -1191,7 +1207,9 @@ function D.render()
     sortBtn:SetText("Sort: "..sortNames[D.state.sort])
     unknownBtn:SetText(D.db.unknown and "Unknown GS: show" or "Unknown GS: hide")
     unknownBtn:Select(D.db.unknown)
-    autoBtn:SetText(D.db.autoScores and "Auto GearScore: ON" or "Auto GearScore: OFF")
+    autoBtn:SetText(D.db.autoScores and "Auto GS: ON" or "Auto GS: OFF")
+    autoBtn.share:SetText(D.db.shareProfile and "Share: ON" or "Share: OFF")
+    autoBtn.share:Select(D.db.shareProfile==true)
     autoBtn:Select(D.db.autoScores)
     whisperBtn:SetText(D.db.whisperEnabled and "Whisper settings: ON" or "Whisper settings: OFF")
     whisperBtn:Select(D.db.whisperEnabled)
@@ -1398,7 +1416,7 @@ events:SetScript("OnEvent",function(_,event,...)
     if not runtimeReady() then return end
     local ok,err=pcall(function(...)
         if event=="PLAYER_LOGIN" then
-            D.initDB();D.indexScores();D.updateParty();build();D.buildMinimap()
+            D.initDB();D.initPeers();D.indexScores();D.updateParty();build();D.buildMinimap()
             D.print("Ready. Click the minimap icon or type /pgi to open PuggedIn.")
         elseif not D.db then return
         elseif event=="PLAYER_ENTERING_WORLD" then D.buildMinimap();D.historyTick(true)
@@ -1436,6 +1454,7 @@ events:SetScript("OnUpdate",function(_,dt)
     -- History tracking does not depend on the recruitment window being open;
     -- read-only instance/roster observations also run during combat.
     local ok,err=pcall(function()
+        D.peerTick()
         D.historyTick()
         local active=f and f:IsShown() and not D.inCombat()
         if not active then
@@ -1459,6 +1478,7 @@ SLASH_PUGGEDIN1="/pgi"
 SLASH_PUGGEDIN2="/puggedin"
 SlashCmdList.PUGGEDIN=function(msg)
     if not runtimeReady() then return end
+    if D.peerCommand(msg) then D.dirty=true;return end
     if msg=="status" or msg=="debug" then
         D.printScoreDebug();D.printRecruitDebug()
     elseif msg=="retry" then

@@ -394,7 +394,7 @@ function D.selectedFinderRole()
     if source then return role,source end
     return nil,"unavailable"
 end
-local function ownRole(unit)
+function D.ownRole(unit)
     local manual=D.char.myRole
     if manual=="TANK" or manual=="HEALER" or manual=="DAMAGER" then return manual,"manual" end
     local role,source=D.selectedFinderRole()
@@ -417,7 +417,7 @@ function D.updateParty()
         local isSelf=unit=="player" or key==selfKey or D.call(UnitIsUnit,unit,"player")==true
         local role,roleSource
         if isSelf then
-            role,roleSource=ownRole(unit)
+            role,roleSource=D.ownRole(unit)
         else
             local assigned=D.char.roles[key] or D.call(UnitGroupRolesAssigned,unit)
             role=D.roleLabel[assigned] and assigned or "NONE"
@@ -635,7 +635,7 @@ function D.printRecruitDebug()
     D.updateParty()
     D.print(("Mode: %s | category: %s | activities: %d | selected: %s"):format(D.mode(),tostring(cat or "unavailable"),math.max(0,#activities-1),D.activityName()))
     local role,roleSource=D.selectedFinderRole()
-    local selected,selectedSource=ownRole("player")
+    local selected,selectedSource=D.ownRole("player")
     D.print(("My role: %s (%s) | Group Finder: %s (%s) | setting: %s"):format(
         tostring(selected),tostring(selectedSource),tostring(role or "NONE"),tostring(roleSource),tostring(D.char.myRole)))
     local remaining=D.autoScanSeconds()
